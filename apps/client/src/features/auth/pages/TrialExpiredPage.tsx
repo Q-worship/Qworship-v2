@@ -63,6 +63,27 @@ export default function TrialExpiredPage() {
     return <Redirect to="/project-selection" />;
   }
 
+  /*
+   * AND SAY NOTHING UNTIL WE KNOW.
+   *
+   * The redirect above cannot fire until capabilities arrive, so without
+   * this the paywall paints first and is then yanked away — which a browser
+   * pass caught doing exactly that to a church on the free plan. A flash of
+   * "Your free trial has ended" is still telling somebody their trial has
+   * ended.
+   *
+   * The wait costs a genuinely expired church a moment before the screen it
+   * is owed, which is the right way round: the cost of being slow is a beat,
+   * the cost of being wrong is a paywall shown to somebody who settled.
+   */
+  if (!settled && !isFetched) {
+    return (
+      <Shell>
+        <p className="text-sm text-gray-400">Checking your plan…</p>
+      </Shell>
+    );
+  }
+
   const firstName = user?.firstName || user?.email?.split('@')[0] || 'there';
 
   const handleContinueFree = async () => {
