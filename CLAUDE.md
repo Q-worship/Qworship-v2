@@ -218,6 +218,55 @@ no longer exists.
 
 ---
 
+## What landed on 2026-11-21, and what to watch
+
+Recorded because of how it grew, not because it is large. The work began as
+"why does the route keep redirecting" and ended up changing entitlement
+resolution, church creation and trial granting. Every step followed from the
+one before it and each is defensible on its own, but `main` now carries
+changes to three load-bearing systems that arrived under a bug-fix heading,
+and the next deploy deserves a closer eye than a redirect fix would normally
+earn.
+
+**The chain, so the shape is visible.** The guard read a legacy user flag →
+nothing owned that flag, so fix the mirror that wrote it → the mirror could
+not see owners without memberships → the guard should not read a copy at all,
+it should ask the Account → asking the Account exposed that `UNRESOLVED`
+passes every gate → which a client-supplied header could manufacture → which
+raised how a church comes to have no account → which was: every church was
+created without one. Four review rounds then found real defects in those
+fixes, including a `CastError` that silently skipped the whole mirror and a
+dry run that would have started ~1,600 trials.
+
+**Watch these after deploy**, roughly in order of how quietly they would fail:
+
+- **`requireProductAccess` refuses nobody.** It is passes-only now, so
+  anything that depended on `402 TRIAL_EXPIRED` stops happening rather than
+  erroring. Features are withheld by `requireFeature`, suspension by
+  `protect`. If access looks too generous somewhere, that is where to look
+  first.
+- **Church creation now writes an Account.** `placeOnAccount` runs on both
+  creation paths, so a burst of signups is also a burst of account creation.
+  The claim is race-safe (`ensureAccountFor`'s conditional write), but watch
+  for duplicate accounts per owner — `pnpm audit:trials` reports them.
+- **The route guard depends on `/billing/capabilities`.** It is now read on
+  every authenticated page. The failure mode is deliberately open — no
+  answer means no redirect — so a slow or failing endpoint shows up as people
+  NOT being gated, never as a lock-out.
+- **Sign-out clears the whole React Query cache and the offline song
+  library.** Signing out and back in re-syncs songs. That is intended; a
+  report of "my songs took a moment to come back" is this, not a bug.
+- **The mirror writes for owners who hold no Membership row.** Four such
+  owners existed. If admin listings start disagreeing with accounts, this
+  widened who the mirror touches.
+
+**Verified in a browser on the day**, not only by tests: the guard ignoring a
+cached `expired` flag, the settle-and-continue loop, sign-out clearing songs
+while leaving Bible text, and `/account` no longer greeting a settled church
+with a paywall. The trial-ended screen with a genuinely lapsed trial was NOT
+exercised — nothing was in that state, and putting something there means a
+production write.
+
 ## Open work
 
 Roughly in the order worth doing. None is release-blocking; the two that were
