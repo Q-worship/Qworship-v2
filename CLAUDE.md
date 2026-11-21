@@ -283,7 +283,9 @@ does, and an owner with no account yet always passes.
 `fetchHFBChapter` tries a local IndexedDB cache first and only falls back to
 the gated `/api/bible/*` route on a MISS — the log line says "skip cloud
 fallback" in as many words. The workspace also preloads several translations
-at startup regardless of plan.
+at startup regardless of plan — **watched happening on 2026-11-21**, signed in
+as a church on the free plan: the loading screen reads "Loading KJV data for
+optimal latency", then "Loading ASV data". Not inferred from the code; seen.
 
 So for any translation already downloaded, **there is no server request to
 refuse** and `bible.allVersions` is enforced by the UI alone on that path.
@@ -384,19 +386,70 @@ backfill:church-accounts` does it: dry run by default, and the work is done by
 is one, the claim stays race-safe, and `trialGrantFor` reads the owner's
 lapsed flag — so nobody earns a second trial out of being migrated.
 
-### 6. Gift stacking
+### 6. The backfill is written and deliberately not run
+
+`pnpm backfill:church-accounts` is merged and its dry run is clean. It has NOT
+been applied, and applying it is not a deploy step — it is a decision, for two
+reasons:
+
+- **1,661 churches, 1,615 owners.** At that size a mistake is not a row, it is
+  a population.
+- **It withholds trials it cannot give back.** It places on free
+  (`startNewTrial: false`) because the default would start ~1,600 trials in
+  one command. But there is no route that starts a trial on an existing
+  account — `trialGrantFor` runs only at account creation — so those owners do
+  not get their thirty days later. They lose the ones they would have been
+  given on their first billing-page load.
+
+So the real question is a commercial one: do the owners of 1,611 unplaced
+churches get a trial, or not? If yes, the thing to build first is a
+trial-start path; if no, apply as written. Either way, run the dry run and
+read it, because that is the only gate this has.
+
+### 7. `POST /organizations` has no slot check
+
+`organization.routes.ts` mounts it behind `protect` and nothing else, while
+onboarding checks slots before creating a second church
+(`onboarding.controller.ts`). So any signed-in user can create churches
+without limit.
+
+That matters more now that every church is placed on an account at creation,
+because of how the commercial model is deliberately built: free is **one
+slot, two hours per church, one gigabyte per church**, and hours and storage
+are **per church and NOT pooled**. So N churches on a free account is N × 2
+hours and N × 1 GB. Fifty churches is a hundred free hours.
+
+**Nothing in the client calls this route** — churches are created through
+onboarding and the branch-invite flow — so the options are to add the same
+slot check onboarding uses, or to remove the endpoint. Adding the check is
+the smaller change; removing it needs somebody to confirm no integration
+outside this repo uses it.
+
+### 8. Two churches with one name, under one owner
+
+`backfill:church-accounts` surfaced `DUNAMIS ATC KOFAI, JALINGO` twice under
+owner `6af880806220feab616c6e0b`, created moments apart. That shape is a
+double-submit in church creation rather than two real churches, which would
+mean the bug is still producing rows.
+
+Worth checking whether either holds songs, sessions or media before deciding:
+if one is empty, delete it; if both have content, merging them is a
+conversation and not a script. The same look should establish whether
+creation needs a guard against a repeated submit.
+
+### 9. Gift stacking
 
 `redeemGift` refuses an account with a live Stripe subscription but not one with
 an already-redeemed gift, so a second code silently overwrites the first's
 `expiresAt`. Either refuse, or extend the existing expiry.
 
-### 7. Billing visibility
+### 10. Billing visibility
 
 Read endpoints in `billing.routes.ts` use `requireAccount(req, res)` with
 `needsWrite: false`, so **any member** sees invoices, spend and payment method.
 Probably should be owner/admin only.
 
-### 8. Trial notices reach the app only, never an inbox
+### 11. Trial notices reach the app only, never an inbox
 
 In-app notices now go out at **7 days, 1 day and the day itself**
 (`sendTrialEndingNotices`, hourly). Each milestone is claimed with a
@@ -414,7 +467,7 @@ Stripe's own `trial_period_days` is still unused — our trial is ours, held on
 the Account, and does not require a card. That is deliberate; revisit only if
 card-up-front trials are wanted.
 
-### 9. Dashboard configuration (not code)
+### 12. Dashboard configuration (not code)
 
 - **Adaptive Pricing** must be switched on in the Stripe Dashboard — it is a
   setting, not an API call, and the whole currency approach depends on it. Note
@@ -424,7 +477,7 @@ card-up-front trials are wanted.
   signing secret. DONE — configured on the production host. The CLI secret
   remains local-only.
 
-### 10. Deferred features
+### 13. Deferred features
 
 - **Auto-refill / "Emergency Sunday Buffer"** from the design: buy hours
   automatically instead of stopping. Deliberately not built — it charges a card
@@ -438,7 +491,7 @@ card-up-front trials are wanted.
 - **Email.** `notificationPreferences` now gates in-app notices only; no billing
   email is sent at all. `modules/auth/email.service.ts` has the transport.
 
-### 11. Known gaps in testing
+### 14. Known gaps in testing
 
 - `pnpm test:capabilities` covers the plan/feature matrix, trial eligibility,
   trial expiry, the hours rules, the trial-notice thresholds, the
