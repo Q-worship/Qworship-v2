@@ -4,6 +4,7 @@ import { Check } from 'lucide-react';
 import { FREE_HOURS, TRIAL_DAYS } from '@qworship/shared';
 import { useAuthStore } from '@/features/auth/auth.store';
 import { useContinueFree } from '@/hooks/useBilling';
+import { useCapabilities } from '@/hooks/useCapabilities';
 import { useUpgradePrompt } from '@/components/upgrade/UpgradeContext';
 import { useToast } from '@/hooks/use-toast';
 import { images } from '@/lib/theme';
@@ -33,9 +34,33 @@ export default function TrialExpiredPage() {
   const { openUpgrade } = useUpgradePrompt();
 
   const [settled, setSettled] = useState(false);
+  const { trialExpired, isFetched } = useCapabilities();
 
   if (!localStorage.getItem('token')) {
     return <Redirect to="/login" />;
+  }
+
+  /*
+   * DO NOT TELL A CHURCH ITS TRIAL HAS ENDED WHEN IT HAS NOT.
+   *
+   * This page sits OUTSIDE AuthGuard, so it checked nothing but a token.
+   * That was survivable while the guard was the only way here — but the
+   * guard now releases a church that has settled onto free, which leaves
+   * this reachable by a bookmark from the days it was stuck, and showing
+   * "Your free trial has ended" to somebody in good standing on the free
+   * plan. Confirmed in a browser, not deduced: that is exactly what it did.
+   *
+   * `isFetched` is what makes this safe. `trialExpired` is false while the
+   * query is in flight, so redirecting without it would bounce a genuinely
+   * expired church off its own trial-ended screen before the answer
+   * arrived — the same wrong-way-round failure, pointed the other way.
+   *
+   * `settled` stays ahead of it deliberately: once somebody presses the
+   * button, trialExpired goes false, and they are owed the confirmation
+   * they just earned rather than a silent redirect.
+   */
+  if (!settled && isFetched && !trialExpired) {
+    return <Redirect to="/project-selection" />;
   }
 
   const firstName = user?.firstName || user?.email?.split('@')[0] || 'there';
