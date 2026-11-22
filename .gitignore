@@ -22,3 +22,6 @@ apps/server/uploads/presentations/
 apps/server/uploads/presentations/*
 
 /revamp-ui
+# Production rows removed by cleanup:duplicate-churches — the only way back.
+# Keep the file; it must never be committed.
+duplicate-churches-removed-*.json

@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { Organization } from './organization.model.js';
 import { User } from '../auth/auth.model.js';
-import { canWrite, getMembership, grantMembership } from './organization.service.js';
+import { canWrite, createChurchOnce, getMembership, grantMembership } from './organization.service.js';
 import { placeOnAccount } from './account.service.js';
 import { notifyReferralOrgActivated } from '../notifications/notification.service.js';
 
@@ -64,13 +64,19 @@ export const createOrganization = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: 'Name is required' });
     }
 
-    // 1. Create Organization. ownerId records who created it; the membership
-    // below is what actually grants access.
-    const organization = await Organization.create({
-      name, address, city, state, zipCode, country,
-      phone, website, denomination, size,
-      ownerId: userId
-    });
+    // 1. Create Organization — or get back the one this same submission just
+    // created. `createChurchOnce` answers with the existing church rather
+    // than an error, so a double-click is invisible rather than a support
+    // ticket. Everything below it is idempotent, so the repeat path runs it
+    // again safely: the membership is an upsert and the account claim is a
+    // conditional write.
+    const { organization, deduped } = await createChurchOnce(
+      { name, address, city, state, zipCode, country, phone, website, denomination, size },
+      userId,
+    );
+    if (deduped) {
+      console.log(`[Organization] Repeat submission for "${name}" by ${userId}; returned ${organization._id}`);
+    }
 
     // 2. The creator becomes its owner.
     await grantMembership(userId, organization._id as any, 'owner');

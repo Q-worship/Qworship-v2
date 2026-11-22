@@ -179,6 +179,7 @@ export function OnboardingFlow() {
             onChange={setChurchInfo}
             onNext={handleSaveOrganization}
             onBack={() => setStep(1)}
+            isSaving={isSaving}
           />
         )
       case 3:

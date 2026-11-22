@@ -21,6 +21,22 @@ interface ChurchInfoStepProps {
   onChange: (data: ChurchInfoData) => void
   onNext: () => void
   onBack: () => void
+  /**
+   * Whether the church is being created right now.
+   *
+   * This step is the one that CREATES a church, and it was the only step in
+   * the flow not given this — `ReferralSourceStep`, which creates nothing,
+   * had it. So the one button where a second press makes a second row was
+   * the one button that stayed pressable, and that is how 32 duplicate
+   * churches reached production: 15 of the pairs less than a second apart,
+   * one of them two milliseconds apart.
+   *
+   * The server refuses the repeat now (`createChurchOnce`), so this is no
+   * longer what stands between an impatient click and a duplicate — but a
+   * button that does nothing visible when pressed is what invites the
+   * second press.
+   */
+  isSaving?: boolean
 }
 
 function isPresetDenomination(value: string): value is (typeof PRESET_DENOMINATIONS)[number] {
@@ -31,7 +47,7 @@ function isCustomDenominationValue(value: string): boolean {
   return value !== '' && !isPresetDenomination(value) && value !== CUSTOM_DENOMINATION
 }
 
-export function ChurchInfoStep({ data, onChange, onNext, onBack }: ChurchInfoStepProps) {
+export function ChurchInfoStep({ data, onChange, onNext, onBack, isSaving = false }: ChurchInfoStepProps) {
   const [denominationIsCustom, setDenominationIsCustom] = useState(
     () => isCustomDenominationValue(data.denomination),
   )
@@ -79,7 +95,7 @@ export function ChurchInfoStep({ data, onChange, onNext, onBack }: ChurchInfoSte
       return
     }
 
-    if (!isFormValid) {
+    if (!isFormValid || isSaving) {
       return
     }
 
@@ -194,9 +210,9 @@ export function ChurchInfoStep({ data, onChange, onNext, onBack }: ChurchInfoSte
           type="button"
           className="onboarding-step__cta"
           onClick={handleContinue}
-          disabled={!isFormValid}
+          disabled={!isFormValid || isSaving}
         >
-          Continue to preferences
+          {isSaving ? 'Creating your church…' : 'Continue to preferences'}
         </button>
         <button type="button" className="onboarding-step__link" onClick={onBack}>
           Back

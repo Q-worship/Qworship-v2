@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import { Organization } from '../organization/organization.model.js';
 import { User } from '../auth/auth.model.js';
 import { Campaign } from '../referral/campaign.model.js';
-import { grantMembership, resolveActiveOrganization } from '../organization/organization.service.js';
+import { createChurchOnce, grantMembership, resolveActiveOrganization } from '../organization/organization.service.js';
 import { ensureAccountFor, placeOnAccount, slotUsage } from '../organization/account.service.js';
 import { notifyReferralNewOrganization } from '../notifications/notification.service.js';
 
@@ -86,7 +86,14 @@ export async function saveOrganization(req: Request, res: Response) {
         }
       }
 
-      organization = await Organization.create({ ...details, ownerId: user._id });
+      // Or the one an impatient second submit already created: see
+      // `createChurchOnce`. The membership and account calls below are both
+      // idempotent, so the repeat path is safe to run them again.
+      const created = await createChurchOnce(details, user._id);
+      organization = created.organization;
+      if (created.deduped) {
+        console.log(`[Onboarding] Repeat submission for "${details.name}" by ${user._id}; returned ${organization._id}`);
+      }
       await grantMembership(user._id, organization._id as any, 'owner');
       await placeOnAccount(organization._id as any, user._id);
       user.activeOrganizationId = organization._id;

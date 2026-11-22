@@ -167,6 +167,102 @@ export async function listUserOrganizations(
   }));
 }
 
+/** The same normalisation the duplicate audit uses, so the two agree. */
+export const normalizeChurchName = (name: unknown) =>
+  String(name ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+
+/** How long after creating a church the same submission is treated as a repeat. */
+const DOUBLE_SUBMIT_WINDOW_MS = 2 * 60 * 1000;
+
+/** The minute a creation falls in. Two submits inside one bucket collide. */
+const CREATION_BUCKET_MS = 60_000;
+
+/**
+ * The key two copies of one submission share.
+ *
+ * Exported so the rule can be tested without a database — the same reason
+ * `pickOwnersAccount` is. A bucket rather than a timestamp because the key
+ * has to be IDENTICAL for two requests that arrive a millisecond apart and
+ * DIFFERENT for the same church created deliberately next week.
+ *
+ * Which leaves one seam, worth naming rather than discovering later: two
+ * submissions either side of a minute boundary get different keys and the
+ * index lets both through. The two-minute lookback in `createChurchOnce`
+ * covers that case, and between them the only way to make a duplicate is a
+ * boundary straddle in the same millisecond as a lookback miss.
+ */
+export function churchCreationKey(
+  ownerId: mongoose.Types.ObjectId | string,
+  name: unknown,
+  now: number = Date.now(),
+): string {
+  return `${String(ownerId)}:${normalizeChurchName(name)}:${Math.floor(now / CREATION_BUCKET_MS)}`;
+}
+
+/**
+ * Create a church, or hand back the one this submission already created.
+ *
+ * Both creation paths used a plain `Organization.create`, and a form that can
+ * be submitted twice created two churches. That is not hypothetical: 32
+ * duplicate groups were cleaned out of production, 15 of them created less
+ * than a second apart, one pair two MILLISECONDS apart. A double-click, a
+ * flaky connection retried, an impatient second tap.
+ *
+ * TWO LAYERS, BECAUSE ONE OF THEM CANNOT CLOSE THE RACE.
+ *
+ * The lookback below is the forgiving one: a repeat within two minutes gets
+ * the first church back, which also covers a client retrying after a
+ * timeout. But two requests in flight together both read nothing and both
+ * fall through it — that is exactly how the duplicates were made, and the
+ * same shape as the duplicate-account race `ensureAccountFor` had to solve
+ * with a conditional write.
+ *
+ * So the guarantee is the unique index on `creationKey`. Both requests
+ * compute the same owner + name + minute, and the database refuses the
+ * second insert; we catch the duplicate-key error and return the winner's
+ * church. A caller cannot tell which of its two submissions won, which is
+ * the point.
+ *
+ * A REPEAT IS NOT AN ERROR. It answers with the existing church and
+ * `deduped: true`, so the caller carries on as if its own insert had
+ * succeeded: the same church, the same response, one row. Returning a 409
+ * would make every double-click somebody's support ticket.
+ */
+export async function createChurchOnce(
+  details: Record<string, unknown>,
+  ownerId: mongoose.Types.ObjectId | string,
+): Promise<{ organization: IOrganization; deduped: boolean }> {
+  const normalized = normalizeChurchName((details as any).name);
+  const creationKey = churchCreationKey(ownerId, (details as any).name);
+
+  // Layer one: the same church, named the same way, moments ago.
+  if (normalized) {
+    const recent = await Organization.findOne({
+      ownerId,
+      name: (details as any).name,
+      createdAt: { $gte: new Date(Date.now() - DOUBLE_SUBMIT_WINDOW_MS) },
+    })
+      .sort({ createdAt: -1 })
+      // Case-insensitive, so "Hilltop Church" and "hilltop church" typed a
+      // moment apart are the one church they obviously are.
+      .collation({ locale: "en", strength: 2 });
+    if (recent) return { organization: recent, deduped: true };
+  }
+
+  // Layer two: let the database decide the winner.
+  try {
+    const organization = await Organization.create({ ...details, ownerId, creationKey });
+    return { organization, deduped: false };
+  } catch (error: any) {
+    if (error?.code !== 11000) throw error;
+    const winner = await Organization.findOne({ creationKey });
+    // A duplicate key with nothing to find is not something to paper over:
+    // it would mean the index matched a row we cannot read.
+    if (!winner) throw error;
+    return { organization: winner, deduped: true };
+  }
+}
+
 /** Grants a user a role at a church, creating or updating the membership row. */
 export async function grantMembership(
   userId: mongoose.Types.ObjectId | string,

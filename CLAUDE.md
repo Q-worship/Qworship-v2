@@ -474,17 +474,53 @@ slot check onboarding uses, or to remove the endpoint. Adding the check is
 the smaller change; removing it needs somebody to confirm no integration
 outside this repo uses it.
 
-### 8. Two churches with one name, under one owner
+### 8. Duplicate churches: cleared, and the cause closed
 
-`backfill:church-accounts` surfaced `DUNAMIS ATC KOFAI, JALINGO` twice under
-owner `6af880806220feab616c6e0b`, created moments apart. That shape is a
-double-submit in church creation rather than two real churches, which would
-mean the bug is still producing rows.
+**Done, recorded because the shape recurs.** `audit:duplicate-churches` found
+32 groups of same owner + same name among 1,763 churches — 15 of them created
+less than a second apart, one pair two MILLISECONDS apart. A double-submit,
+not two congregations.
 
-Worth checking whether either holds songs, sessions or media before deciding:
-if one is empty, delete it; if both have content, merging them is a
-conversation and not a script. The same look should establish whether
-creation needs a guard against a repeated submit.
+No group held content in more than one copy, which is what made it tractable:
+nothing to merge, no judgement about whose songs win.
+`cleanup:duplicate-churches --apply` removed **42 empty copies and 11
+memberships**, leaving 1,721 churches and 0 duplicate groups. Every removed
+row was written to `duplicate-churches-removed-<timestamp>.json` first and the
+file read back before anything was deleted — `Organization` has no soft-delete
+field, so that file is the only way back. It is gitignored and must stay out
+of the repo; keep it somewhere durable.
+
+**The cause was a button.** `ChurchInfoStep` — the one step in onboarding that
+CREATES a church — was the only step not given `isSaving`, while
+`ReferralSourceStep`, which creates nothing, had it. So the single button where
+a second press makes a second row was the one that stayed pressable.
+
+Both halves are fixed, and the server half is the one that matters:
+
+- **`createChurchOnce`** is now the only way either path makes a church. It
+  looks back two minutes for the same owner and name (case-insensitively, so a
+  retry after a timeout is covered), and then relies on a **sparse unique
+  index on `creationKey`** — owner + normalised name + a one-minute bucket —
+  so two requests a millisecond apart are separated by the database rather
+  than by a check they both passed. A repeat is answered with the existing
+  church and is invisible to the caller, never a 409: a double-click should
+  not become a support ticket.
+- **Sparse matters as much as unique.** 1,721 existing churches carry no
+  `creationKey` and are never compared, so this is NOT the unique index on
+  (ownerId, name) that this project deliberately refuses — an owner wanting a
+  second church of the same name next week still gets one.
+- The bucket leaves one seam: two submissions either side of a minute boundary
+  get different keys. The two-minute lookback covers it, and
+  `pnpm test:churches` asserts the seam so nobody widens the bucket believing
+  the index alone is enough.
+
+Mongoose `autoIndex` is not disabled, so the index builds on boot. Disabling it
+would remove the guarantee silently.
+
+**Still open, noticed while fixing this:** there are TWO onboarding flows —
+`components/onboarding/` (routed, via `features/web/pages/Onboarding.tsx`) and
+`features/onboarding/` (nothing imports it). They are near-identical copies.
+The dead one should go before somebody fixes a bug in it.
 
 ### 9. Gift stacking
 
