@@ -324,6 +324,13 @@ product. The honest conversion moment is the trial-ended screen. The DEFECT
 is the dead prop, which implies a path that does not exist — delete it, or
 wire it only if card-up-front signup is actually wanted.
 
+Where the prop came from, since it is no longer visible in the tree: the
+duplicate `features/onboarding/` flow (deleted; last present in `d5feb8c`)
+held an older `PlanSelectionOverlay` whose footer had a real "Proceed to
+checkout" button calling it. The live copy kept the prop and lost the button.
+So wiring it is not inventing a flow from nothing — the markup is in history
+— but it is still a decision about card-up-front signup, not a tidy-up.
+
 Onboarding now DOES check slots: a second church costs one, the first never
 does, and an owner with no account yet always passes.
 
@@ -517,10 +524,12 @@ Both halves are fixed, and the server half is the one that matters:
 Mongoose `autoIndex` is not disabled, so the index builds on boot. Disabling it
 would remove the guarantee silently.
 
-**Still open, noticed while fixing this:** there are TWO onboarding flows —
+**The duplicate onboarding flow is gone.** There were two —
 `components/onboarding/` (routed, via `features/web/pages/Onboarding.tsx`) and
-`features/onboarding/` (nothing imports it). They are near-identical copies.
-The dead one should go before somebody fixes a bug in it.
+`features/onboarding/` (nothing imported it). Near-identical copies, and the
+hazard was not theoretical: the `isSaving` fix above was written into the dead
+one first, and only the typecheck noticed. The dead copy was an older
+generation — a three-step progress bar against the live four — and is deleted.
 
 ### 9. Gift stacking
 
