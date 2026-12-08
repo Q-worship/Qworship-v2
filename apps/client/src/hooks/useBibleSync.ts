@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from "react";
+import { bibleVersionNeedsPlan } from "@qworship/shared";
 import { db } from "../lib/db";
 import { apiClient } from "../lib/api";
 import { useBibleRAMCache } from "../features/dashboard/hooks/useBibleRAMCache";
@@ -15,6 +16,15 @@ export interface BibleSyncProgress {
   version?: string;
   status: "checking" | "downloading" | "ready";
 }
+
+/**
+ * The server refused this translation because the church's plan does not include it (402
+ * Payment Required). Only ever true for a translation that needs a plan: a refusal of the free
+ * one would be a real fault and is treated as one.
+ */
+export const isPlanLockedError = (version: string, error: unknown): boolean =>
+  bibleVersionNeedsPlan(version) &&
+  (error as { response?: { status?: number } } | null)?.response?.status === 402;
 
 export const checkBibleCacheRevisions = (
   force = false,
@@ -112,6 +122,13 @@ export const ensureBibleVersionCached = (rawVersion: string): Promise<void> => {
     console.info(`[Offline Bible] ${version.toUpperCase()} is ready in IndexedDB and RAM`);
   })()
     .catch(async (error) => {
+      if (isPlanLockedError(version, error)) {
+        // Not a failure of this device: leave no "downloading" or "error" mark behind, so it
+        // is simply fetched once the church has a plan that includes it
+        await db.syncState.delete(version);
+        console.info(`[Offline Bible] ${version.toUpperCase()} is not included in this plan`);
+        throw error;
+      }
       console.error(`[Offline Bible] Failed to hydrate ${version}:`, error);
       await db.syncState.put({
         version,
@@ -145,13 +162,23 @@ export const syncAllBibleVersions = async (
     .filter(Boolean);
   if (!versions.length) throw new Error("No imported Bible translations are available to synchronize");
 
+  // The translations this device now holds for this church
+  const available: string[] = [];
   for (let index = 0; index < versions.length; index += 1) {
     const version = versions[index];
     onProgress?.({ completed: index, total: versions.length, version, status: "downloading" });
-    await ensureBibleVersionCached(version);
+    try {
+      await ensureBibleVersionCached(version);
+      available.push(version);
+    } catch (error) {
+      // The catalogue lists every translation, but the server only hands over the ones the
+      // church's plan includes. One it does not include is left out - not a reason to stop
+      // somebody opening their workspace. Anything else (network, server fault) still stops.
+      if (!isPlanLockedError(version, error)) throw error;
+    }
     onProgress?.({ completed: index + 1, total: versions.length, version, status: "ready" });
   }
-  return versions;
+  return available;
 };
 
 export const useBibleSync = (enabled = true) => {
