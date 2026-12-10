@@ -137,6 +137,8 @@ export function LiveConsoleLeftPanel({ bibleProps, songProps, liveWindow }: Left
                   }`}>
                     {hfb.isListeningMode
                       ? 'Listening'
+                      : hfb.microphoneStatus === 'Hours used up'
+                      ? 'Hours used up'
                       : hfbStore.hfbConnectionStatus === 'ready'
                       ? 'Ready'
                       : hfbStore.hfbConnectionStatus === 'disconnected'

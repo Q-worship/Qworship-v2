@@ -164,6 +164,9 @@ export const useRealtimeSocket = ({
 
     console.info("[HFB Socket] Connecting", { wsUrl });
     const ws = new WebSocket(`${wsUrl}?token=${encodeURIComponent(token)}`);
+    // The server tells the client its hours are used up and then closes with 4402. The notice
+    // and the close both reach the caller, but it must hear it once.
+    let allowanceStopHeard = false;
 
     ws.onopen = () => {
       if (socketRef.current !== ws) return; // released by disconnect() while connecting
@@ -255,6 +258,7 @@ export const useRealtimeSocket = ({
           case "allowance_blocked":
           case "allowance_stopped":
             console.error("[RealtimeSocket] Allowance enforced:", data.message);
+            allowanceStopHeard = true;
             cb.onAllowance?.({ level: "stopped", message: data.message, ...data });
             break;
           case "error":
@@ -280,6 +284,13 @@ export const useRealtimeSocket = ({
         callbacks.current.onError?.("This app is not allowed to use the voice service.");
       } else if (event.code === 4408) {
         callbacks.current.onError?.("Voice session ended after reaching its time limit. Start it again to continue.");
+      } else if (event.code === 4402 && !allowanceStopHeard) {
+        // Closed for hours with the notice not having arrived first: still end listening
+        allowanceStopHeard = true;
+        callbacks.current.onAllowance?.({
+          level: "stopped",
+          message: "This month's hands-free Bible hours are used up. Buy more hours to start again.",
+        });
       }
       setIsConnected(false);
       socketRef.current = null;

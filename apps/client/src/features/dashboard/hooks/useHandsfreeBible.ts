@@ -685,8 +685,13 @@ export const useHandsfreeBible = ({
       useHFBStore.getState().setHfbCurrentPartial("");
       setMicrophoneStatus("Idle");
       setDetectedCommands("Stopped listening due to inactivity");
+      // It used to switch itself off with no word at all, so Listen seemed to stop working
+      toast({
+        title: "Stopped listening",
+        description: "No speech was picked up for 3 minutes. Press Listen to start again.",
+      });
     }, INACTIVITY_TIMEOUT_MS);
-  }, [clearInactivityTimer, stopRecording]);
+  }, [clearInactivityTimer, stopRecording, toast]);
 
   const applyVoiceVersionChange = (version: string) => {
     const normalized = version.toUpperCase();
@@ -1358,8 +1363,23 @@ export const useHandsfreeBible = ({
      */
     onAllowance: (notice) => {
       if (notice.level === "stopped") {
+        // The server has refused or ended the stream, so listening has ended too. This used to
+        // only change the status text: the button stayed on "Stop" with a green "Listening"
+        // light and the microphone stayed open, while nothing was being transcribed - the
+        // button looked like it worked and did nothing.
+        connectionAttemptRef.current += 1;
+        voiceReadyRef.current = false;
+        clearInactivityTimer();
+        stopRecording();
+        useHFBStore.getState().setHfbCurrentPartial("");
+        useHFBStore.getState().setHfbLiveTokens({ committedText: "", liveTailText: "" });
+        setIsListeningMode(false);
+        setIsVoiceConnecting(false);
         setIsAudioStreaming(false);
+        setIsSleepMode(false);
+        setHfbConnectionStatus("disconnected");
         setMicrophoneStatus("Hours used up");
+        setDetectedCommands(notice.message);
       }
       toast({
         title:
