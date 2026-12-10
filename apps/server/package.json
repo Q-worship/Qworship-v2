@@ -27,7 +27,8 @@
     "diagnose:redirect": "tsx src/scripts/diagnose-trial-redirect.ts",
     "backfill:church-accounts": "tsx src/scripts/backfill-church-accounts.ts",
     "audit:duplicate-churches": "tsx src/scripts/audit-duplicate-churches.ts",
-    "cleanup:duplicate-churches": "tsx src/scripts/cleanup-duplicate-churches.ts"
+    "cleanup:duplicate-churches": "tsx src/scripts/cleanup-duplicate-churches.ts",
+    "place:paying-owners": "tsx src/scripts/place-paying-owners.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1020.0",
