@@ -79,6 +79,15 @@ interface SubscriptionUser {
   computedStatus: string;
   daysRemaining: number;
   createdAt: string;
+  /** What billing says: the plan, trial and hands-free hours the product actually enforces */
+  account?: {
+    planId: string;
+    status: string;
+    paid: boolean;
+    trialEndsAt: string | null;
+    allowanceHours: number;
+    bonusHours: number;
+  } | null;
 }
 
 export const TrialManagementView: React.FC<TrialManagementViewProps> = ({
@@ -124,6 +133,8 @@ export const TrialManagementView: React.FC<TrialManagementViewProps> = ({
   const [newPlanType, setNewPlanType] = useState<string>("cloud_pro");
   const [newSubscriptionStatus, setNewSubscriptionStatus] = useState<string>("trial");
   const [newTrialStatus, setNewTrialStatus] = useState<string>("active");
+  // Extra hands-free hours for every church on the person's billing account
+  const [extraHours, setExtraHours] = useState<string>("0");
 
   // Fetch Live Trial Analytics
   const {
@@ -314,6 +325,38 @@ export const TrialManagementView: React.FC<TrialManagementViewProps> = ({
     },
   });
 
+  // Mutation: set extra hands-free hours on the billing account
+  const grantHoursMutation = useMutation({
+    mutationFn: async ({ userId, hours }: { userId: string; hours: number }) => {
+      const response = await apiRequest(
+        "POST",
+        `/api/admin/subscriptions/users/${userId}/hours?adminKey=${adminKey}`,
+        { hours }
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || "Failed to set hours");
+      return data;
+    },
+    onSuccess: (data) => {
+      toast({
+        title: "Hours Updated",
+        description: data.message || "Extra hands-free hours updated.",
+      });
+      // Show the new figure in the open dialog
+      setSelectedUser((current) =>
+        current && data.account ? { ...current, account: data.account } : current
+      );
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/subscriptions/users"] });
+    },
+    onError: (err: any) => {
+      toast({
+        title: "Could Not Set Hours",
+        description: err.message || "Could not update hands-free hours.",
+        variant: "destructive",
+      });
+    },
+  });
+
   // Open Extend Modal
   const handleOpenExtend = (user: SubscriptionUser) => {
     setSelectedUser(user);
@@ -358,6 +401,7 @@ export const TrialManagementView: React.FC<TrialManagementViewProps> = ({
     setNewPlanType(user.planType || "cloud_pro");
     setNewSubscriptionStatus(user.subscriptionStatus || "trial");
     setNewTrialStatus(user.trialStatus || "active");
+    setExtraHours(String(user.account?.bonusHours ?? 0));
     setShowPlanModal(true);
   };
 
@@ -1379,6 +1423,33 @@ export const TrialManagementView: React.FC<TrialManagementViewProps> = ({
 
           {selectedUser && (
             <div className="space-y-4 py-2">
+              {/* What billing says. Hands-free hours and features follow THIS, not the fields below */}
+              <div className="rounded-lg border border-purple-500/30 bg-white/5 p-3 space-y-1">
+                <p className="text-xs font-semibold text-purple-200">Billing account (controls hands-free hours and features)</p>
+                {selectedUser.account ? (
+                  <p className="text-sm text-gray-200">
+                    {selectedUser.account.paid ? "Standard" : "Free"} plan
+                    {" · "}
+                    {selectedUser.account.status === "trialing"
+                      ? `trial until ${selectedUser.account.trialEndsAt ? new Date(selectedUser.account.trialEndsAt).toLocaleDateString() : "—"}`
+                      : selectedUser.account.status}
+                    {" · "}
+                    {selectedUser.account.allowanceHours} hands-free hrs per church
+                    {selectedUser.account.bonusHours > 0
+                      ? ` (includes ${selectedUser.account.bonusHours} granted)`
+                      : ""}
+                  </p>
+                ) : (
+                  <p className="text-sm text-gray-300">
+                    No billing account yet. Changes below are stored and apply when their church is set up.
+                  </p>
+                )}
+                <p className="text-[11px] text-gray-400">
+                  Saving below also updates this account. Old tiers (Starter, Essential, Cloud Pro ...) all
+                  mean Standard.
+                </p>
+              </div>
+
               <div className="space-y-2">
                 <Label className="text-xs text-gray-300 font-medium">Select Plan Tier</Label>
                 <Select value={newPlanType} onValueChange={setNewPlanType}>
@@ -1424,6 +1495,42 @@ export const TrialManagementView: React.FC<TrialManagementViewProps> = ({
                     <SelectItem value="not_started">Not Started</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-xs text-gray-300 font-medium">
+                  Extra hands-free hours (every church on their account, on top of the plan)
+                </Label>
+                <div className="flex gap-2">
+                  <Input
+                    type="number"
+                    min={0}
+                    max={500}
+                    step={1}
+                    value={extraHours}
+                    onChange={(event) => setExtraHours(event.target.value)}
+                    disabled={!selectedUser.account}
+                    className="bg-white/10 border-white/20 text-white"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!selectedUser.account || grantHoursMutation.isPending}
+                    onClick={() =>
+                      grantHoursMutation.mutate({
+                        userId: selectedUser._id,
+                        hours: Number(extraHours),
+                      })
+                    }
+                    className="border-purple-500/40 text-purple-200 hover:bg-purple-500/10 whitespace-nowrap"
+                  >
+                    {grantHoursMutation.isPending ? "Saving..." : "Set hours"}
+                  </Button>
+                </div>
+                <p className="text-[11px] text-gray-400">
+                  The number is the total they end up with (0 removes it). It applies at once and does not
+                  need Save Changes.
+                </p>
               </div>
             </div>
           )}

@@ -20,6 +20,35 @@ import {
 } from "../bible/bible-admin.service.js";
 import { User } from "../auth/auth.model.js";
 import { sendAdminCredentialsEmail } from "../auth/email.service.js";
+import {
+  applyToUserAccounts,
+  extendAccountsForUsers,
+  summariesForUsers,
+  summaryForUser,
+} from "../billing/admin-account.service.js";
+import {
+  bonusHoursPatch,
+  planChangePatch,
+  planChoiceFor,
+  trialExtensionPatch,
+} from "../billing/admin-account.rules.js";
+
+/**
+ * What a change made on the Trial management screen did to the BILLING ACCOUNT, in a sentence
+ * for the admin. The screen used to say "updated" for changes that touched only the old User
+ * fields and left the person on the free plan.
+ */
+function accountNote(result: { hadAccount: boolean; updated: number; skipped: string[] }): string {
+  if (!result.hadAccount) {
+    return "No billing account yet; this applies when their church is set up.";
+  }
+  if (result.updated > 0) {
+    return result.skipped.length > 0
+      ? `Billing account updated (${result.skipped.length} other left as it was).`
+      : "Billing account updated.";
+  }
+  return `Billing account not changed: ${result.skipped[0] ?? "nothing to change"}.`;
+}
 
 export const getSystemStatus = (req: Request, res: Response) => {
   res.status(200).json({
@@ -170,6 +199,10 @@ export const getAdminSubscriptionUsers = async (req: Request, res: Response) => 
       User.countDocuments(filter),
     ]);
 
+    // What billing actually says about each person: the plan, trial and hands-free hours that
+    // the product enforces, which can differ from the old flags shown beside it
+    const accountSummaries = await summariesForUsers(users.map((u: any) => u._id));
+
     const formattedUsers = users.map((u: any) => {
       let computedStatus = u.trialStatus || "not_started";
       const trialEnd = u.trialEndDate ? new Date(u.trialEndDate) : null;
@@ -195,6 +228,7 @@ export const getAdminSubscriptionUsers = async (req: Request, res: Response) => 
         ...u,
         computedStatus,
         daysRemaining,
+        account: accountSummaries.get(String(u._id)) ?? null,
       };
     });
 
@@ -263,13 +297,20 @@ export const extendUserTrial = async (req: Request, res: Response) => {
     }
     await user.save();
 
+    // The product reads the billing account, not these User fields: extend it too, or the
+    // person keeps the plan they had
+    const accountResult = await applyToUserAccounts(user._id, (account) =>
+      trialExtensionPatch(account, newEndDate, now),
+    );
+
     if (notifyUser) {
       notifyPlanSubscription(user._id, `Trial Extended until ${newEndDate.toLocaleDateString()}`).catch(() => {});
     }
 
     res.status(200).json({
       success: true,
-      message: `Trial successfully extended to ${newEndDate.toLocaleDateString()}`,
+      message: `Trial successfully extended to ${newEndDate.toLocaleDateString()}. ${accountNote(accountResult)}`,
+      account: await summaryForUser(user._id),
       user: {
         id: user._id,
         trialStatus: user.trialStatus,
@@ -305,9 +346,24 @@ export const updateUserSubscriptionPlan = async (req: Request, res: Response) =>
 
     await user.save();
 
+    // The same choice applied to the billing account, which is what sets their hands-free
+    // hours and unlocks features. The old tiers (starter, cloud_pro ...) all mean "paid" now.
+    const choice = planChoiceFor({
+      planType: user.planType,
+      accountType: user.accountType,
+      subscriptionStatus: user.subscriptionStatus,
+      trialStatus: user.trialStatus,
+    });
+    const now = new Date();
+    const trialEnd = user.trialEndDate ? new Date(user.trialEndDate) : null;
+    const accountResult = await applyToUserAccounts(user._id, (account) =>
+      planChangePatch(account, choice, { trialEnd, now }),
+    );
+
     res.status(200).json({
       success: true,
-      message: "Subscription plan updated successfully",
+      message: `Subscription plan updated. ${accountNote(accountResult)}`,
+      account: await summaryForUser(user._id),
       user: {
         id: user._id,
         planType: user.planType,
@@ -320,6 +376,51 @@ export const updateUserSubscriptionPlan = async (req: Request, res: Response) =>
   } catch (error: any) {
     console.error("Error updating user subscription:", error);
     res.status(500).json({ success: false, message: error.message || "Error updating subscription" });
+  }
+};
+
+/**
+ * Give every church on a person's account extra hands-free hours, on top of their plan.
+ *
+ * Absolute: the number is what the account ends up with, and 0 takes the grant away. This is
+ * the one tool that changes how long somebody can use hands-free Bible for; before it, no
+ * admin screen could.
+ */
+export const setUserBonusHours = async (req: Request, res: Response) => {
+  try {
+    const { userId } = req.params;
+    if (!mongoose.isValidObjectId(userId)) {
+      return res.status(400).json({ success: false, message: "Invalid user ID format" });
+    }
+    const user = await User.findById(userId).select("_id email");
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+
+    const outcome = bonusHoursPatch(req.body?.hours);
+    if ("skipped" in outcome) {
+      return res.status(400).json({ success: false, message: outcome.skipped });
+    }
+
+    const result = await applyToUserAccounts(user._id, () => outcome);
+    if (!result.hadAccount) {
+      return res.status(409).json({
+        success: false,
+        message: "This person has no billing account yet, so there is nothing to add hours to.",
+      });
+    }
+
+    console.info(
+      `[Admin] Hands-free hours set to ${outcome.patch.set.bonusHours} for ${user.email} (${userId}) by ${(req as any).user?._id ?? "admin"}`,
+    );
+    res.status(200).json({
+      success: true,
+      message: `Extra hands-free hours set to ${outcome.patch.set.bonusHours} for every church on their account.`,
+      account: await summaryForUser(user._id),
+    });
+  } catch (error: any) {
+    console.error("Error setting bonus hours:", error);
+    res.status(500).json({ success: false, message: error.message || "Error setting hours" });
   }
 };
 
@@ -337,6 +438,8 @@ export const bulkExtendUserTrials = async (req: Request, res: Response) => {
     }
 
     let modifiedCount = 0;
+    // Who got which new end date, so the same change can be made on their billing accounts
+    const accountPairs: { userId: any; newEnd: Date }[] = [];
 
     if (target === "all_expired") {
       // Find all users whose trial has lapsed
@@ -350,6 +453,10 @@ export const bulkExtendUserTrials = async (req: Request, res: Response) => {
           { trialEndDate: { $lte: now }, trialStatus: { $ne: "converted" } },
         ],
       };
+
+      // Taken BEFORE the update, which changes what the filter matches
+      const lapsedIds = await User.find(filter).distinct("_id");
+      lapsedIds.forEach((id: any) => accountPairs.push({ userId: id, newEnd: newEndDate }));
 
       const result = await User.updateMany(filter, {
         $set: {
@@ -394,6 +501,12 @@ export const bulkExtendUserTrials = async (req: Request, res: Response) => {
         };
       });
 
+      ops.forEach((op: any) =>
+        accountPairs.push({
+          userId: op.updateOne.filter._id,
+          newEnd: op.updateOne.update.$set.trialEndDate,
+        }),
+      );
       if (ops.length > 0) {
         const result = await User.bulkWrite(ops as any, { ordered: false });
         modifiedCount = result.modifiedCount || ops.length;
@@ -434,6 +547,12 @@ export const bulkExtendUserTrials = async (req: Request, res: Response) => {
         };
       });
 
+      ops.forEach((op: any) =>
+        accountPairs.push({
+          userId: op.updateOne.filter._id,
+          newEnd: op.updateOne.update.$set.trialEndDate,
+        }),
+      );
       if (ops.length > 0) {
         const result = await User.bulkWrite(ops as any, { ordered: false });
         modifiedCount = result.modifiedCount || ops.length;
@@ -445,10 +564,20 @@ export const bulkExtendUserTrials = async (req: Request, res: Response) => {
       });
     }
 
+    // The product reads the billing account, so extend those too. Paid accounts are left alone.
+    const accounts = await extendAccountsForUsers(
+      accountPairs.filter((pair) => !Number.isNaN(pair.newEnd.getTime())),
+    );
+
     res.status(200).json({
       success: true,
       count: modifiedCount,
-      message: `Successfully extended subscription deadline for ${modifiedCount} user(s).`,
+      accountsUpdated: accounts.updated,
+      accountsSkippedPaid: accounts.skippedPaid,
+      message:
+        `Successfully extended subscription deadline for ${modifiedCount} user(s). ` +
+        `Billing accounts extended: ${accounts.updated}` +
+        (accounts.skippedPaid > 0 ? ` (${accounts.skippedPaid} paid left as they were).` : "."),
     });
   } catch (error: any) {
     console.error("Error in bulkExtendUserTrials:", error);

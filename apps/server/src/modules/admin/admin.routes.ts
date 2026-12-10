@@ -29,6 +29,7 @@ import {
   extendUserTrial,
   updateUserSubscriptionPlan,
   bulkExtendUserTrials,
+  setUserBonusHours,
 } from "./admin.controller.js";
 import { listRoles, createRole, updateRole, deleteRole } from "./role.controller.js";
 import { listReferralRequests, approveReferralRequest, rejectReferralRequest, listReferees, getRefereeDetail, suspendReferee, resetRefereePassword, getReferredOrganizationsForAdmin, getRefereeFinancialsForAdmin, adminUpdateWithdrawal } from "../referral/referral.controller.js";
@@ -88,6 +89,7 @@ router.patch("/organizations/:id/subscription", requirePermission("referrals"), 
 router.get("/subscriptions/users", getAdminSubscriptionUsers);
 router.post("/subscriptions/users/:userId/extend", extendUserTrial);
 router.patch("/subscriptions/users/:userId/plan", updateUserSubscriptionPlan);
+router.post("/subscriptions/users/:userId/hours", setUserBonusHours);
 router.post("/subscriptions/bulk-extend", bulkExtendUserTrials);
 
 // Media Metadata Routes for Super Admin

@@ -10,7 +10,7 @@ import type { IncomingMessage } from "http";
 import { getJwtSecret } from "../auth/auth.middleware.js";
 import { SermonRecorder } from "../sermons/sermon.recorder.js";
 import { getAllowedOrigins } from "../../config/origins.js";
-import { resolveOrganizationForUser } from "../organization/organization.service.js";
+import { chooseChurchForVoice, defaultVoiceChurchDeps } from "../usage/voice-church.js";
 import { BYTES_PER_SECOND, UsageRecorder } from "../usage/usage.recorder.js";
 import { AllowanceGuard, allowanceForOrganization } from "../usage/allowance.service.js";
 
@@ -423,7 +423,13 @@ export function setupAudioSocket(server: Server) {
     );
     void (async () => {
       try {
-        const resolved = await resolveOrganizationForUser(userId, requestedOrgId);
+        // The church that can carry this session when the person belongs to several: not just
+        // the one they happened to create last (see usage/voice-church.ts)
+        const resolved = await chooseChurchForVoice(
+          String(userId),
+          requestedOrgId,
+          await defaultVoiceChurchDeps(),
+        );
         const organizationId = (resolved?.organization?._id as any) ?? null;
 
         // Refusing to START is where enforcement can be strict, because

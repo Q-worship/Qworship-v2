@@ -667,7 +667,12 @@ export const useHandsfreeBible = ({
 
   // Inactivity Timer
   const inactivityTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const INACTIVITY_TIMEOUT_MS = 3 * 60 * 1000; // 3 minutes
+  // Listening switches itself off only after an hour with no speech picked up at all. It was
+  // 3 minutes, which a service's worship songs and prayers easily run past, so Listen was off
+  // by the time the preacher began. Nothing is saved by being quicker: the server stops
+  // transcribing (and billing) after 90 seconds of silence and resumes on speech, and ends any
+  // session at 4 hours, so a forgotten microphone costs nothing in the meantime.
+  const INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000; // 60 minutes
 
   const clearInactivityTimer = useCallback(() => {
     if (inactivityTimerRef.current) {
@@ -688,7 +693,7 @@ export const useHandsfreeBible = ({
       // It used to switch itself off with no word at all, so Listen seemed to stop working
       toast({
         title: "Stopped listening",
-        description: "No speech was picked up for 3 minutes. Press Listen to start again.",
+        description: `No speech was picked up for ${Math.round(INACTIVITY_TIMEOUT_MS / 60000)} minutes. Press Listen to start again.`,
       });
     }, INACTIVITY_TIMEOUT_MS);
   }, [clearInactivityTimer, stopRecording, toast]);
