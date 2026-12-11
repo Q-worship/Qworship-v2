@@ -7,6 +7,8 @@ import {
 } from "@/stores/useMainPresentationStore";
 import { BackgroundMediaPicker } from "./BackgroundMediaPicker";
 import { useAuthStore } from "@/features/auth/auth.store";
+import { useLtService } from "@/hooks/useLtService";
+import { LtServiceNotice } from "@/components/ltService/LtServiceNotice";
 import { PositionPicker } from "@/features/dashboard/components/PositionPicker";
 import { FONT_OPTIONS } from "@/features/dashboard/lib/fontOptions";
 import {
@@ -317,18 +319,9 @@ export function MainPresentationSettingsPage({
   const authUser = useAuthStore((s) => s.user);
   const { toast } = useToast();
 
-  const [ltBase, setLtBase] = useState("http://localhost:3400");
+  const { baseUrl: ltBase, health: ltHealth } = useLtService();
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [typographyTab, setTypographyTab] = useState<"content" | "reference">("content");
-
-  useEffect(() => {
-    fetch("/api/lower-third/config", { credentials: "include" })
-      .then((r) => r.json())
-      .then((d) => {
-        if (d.ltBaseUrl) setLtBase(d.ltBaseUrl);
-      })
-      .catch(() => {});
-  }, []);
 
   const renderUrl = authUser?.id
     ? `${ltBase}/p/${authUser.id}`
@@ -439,11 +432,22 @@ export function MainPresentationSettingsPage({
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => {
-                previewSample();
-                toast({
-                  title: "Sent to stream",
-                  description:
-                    "Sample text is now live on your OBS/NDI source with the current background and typography.",
+                // The tab opens at once; the toast waits for the push so it
+                // never claims "Sent" over a plan lock or a service that is down.
+                void previewSample(authUser?.id ?? null).then((result) => {
+                  if (result.ok) {
+                    toast({
+                      title: "Sent to stream",
+                      description:
+                        "Sample text is now live on your OBS/NDI source with the current background and typography.",
+                    });
+                  } else {
+                    toast({
+                      title: result.title,
+                      description: result.description,
+                      variant: "destructive",
+                    });
+                  }
                 });
               }}
               className="p-2.5 bg-gray-800 border border-gray-700/60 rounded-lg text-gray-400 hover:text-white hover:bg-gray-700 transition-colors flex-shrink-0"
@@ -460,6 +464,8 @@ export function MainPresentationSettingsPage({
           </p>
         </div>
       </div>
+
+      <LtServiceNotice health={ltHealth} className="mx-8 mt-4 flex-shrink-0" />
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto px-8 py-8 relative">

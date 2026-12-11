@@ -17,6 +17,8 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useLtService } from "@/hooks/useLtService";
+import { LtServiceNotice } from "@/components/ltService/LtServiceNotice";
 
 interface NDISettingsModalProps {
   isOpen: boolean;
@@ -27,17 +29,8 @@ export function NDISettingsModal({ isOpen, onClose }: NDISettingsModalProps) {
   const user = useAuthStore((s) => s.user);
   const { getRenderUrl } = useLowerThirdStore();
   const { toast } = useToast();
-  const [ltBase, setLtBase] = useState("http://localhost:3400");
+  const { baseUrl: ltBase, health: ltHealth } = useLtService();
   const [activeTab, setActiveTab] = useState<"windows" | "macos">("windows");
-
-  useEffect(() => {
-    fetch("/api/lower-third/config", { credentials: "include" })
-      .then((r) => r.json())
-      .then((d) => {
-        if (d.ltBaseUrl) setLtBase(d.ltBaseUrl);
-      })
-      .catch(() => {});
-  }, []);
 
   const userId = user?.id || "me";
   const audienceUrl = `${ltBase}/p/${userId}`;
@@ -90,6 +83,8 @@ export function NDISettingsModal({ isOpen, onClose }: NDISettingsModalProps) {
                 live streaming and broadcast overlays.
               </p>
             </div>
+
+            <LtServiceNotice health={ltHealth} className="mb-6" />
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
               {/* Left Column: Main Settings */}

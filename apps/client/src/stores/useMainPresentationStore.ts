@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { LowerThirdBindingData as MainPresentationBindingData } from "@/features/lowerThird/types";
 import type { BibleReferencePosition } from "@/features/dashboard/hooks/useWysiwygEditor";
+import { NO_USER_FAILURE, postLtPush, type PushResult } from "@/lib/ltPush";
 
 export interface MainPresentationSettings {
   backgroundType: "solid" | "gradient" | "media";
@@ -77,7 +78,7 @@ interface MainPresentationState {
    *  live without an actual presentation in progress. Changing settings
    *  alone (setSettings) is not enough to show anything - the renderer
    *  requires isVisible + bindingData too. */
-  previewSample: (forUserId?: string | null) => void;
+  previewSample: (forUserId?: string | null) => Promise<PushResult>;
 
   broadcastState: () => void;
   getRenderUrl: () => string;
@@ -164,10 +165,10 @@ export const useMainPresentationStore = create<MainPresentationState>((set, get)
       activeData: MainPresentationBindingData | null;
     }>,
     directUserId?: string | null,
-  ) {
+  ): Promise<PushResult> {
     const state = get();
     const userId = directUserId ?? state.userId ?? _resolvedUserId;
-    if (!userId) return;
+    if (!userId) return Promise.resolve(NO_USER_FAILURE);
 
     const body: Record<string, unknown> = {
       userId: String(userId),
@@ -182,12 +183,9 @@ export const useMainPresentationStore = create<MainPresentationState>((set, get)
       body.bindingData = state.activeData;
     }
 
-    fetch("/api/lower-third/push", {
-      method: "POST",
-      credentials: "include",
-      headers: getAuthHeaders(),
-      body: JSON.stringify(body),
-    }).catch(() => {});
+    // Used to be `.catch(() => {})` with the response never read, so a plan
+    // lock or a service that is down looked exactly like a push that worked.
+    return postLtPush(body, getAuthHeaders());
   }
 
   return {
@@ -276,7 +274,7 @@ export const useMainPresentationStore = create<MainPresentationState>((set, get)
       };
       set({ activeData, isVisible: true });
       get().broadcastState();
-      pushToServer({ activeData, isVisible: true }, forUserId);
+      return pushToServer({ activeData, isVisible: true }, forUserId);
     },
 
     broadcastState: () => {

@@ -19,6 +19,7 @@ import {
   serveAsset,
   serveThumbnail,
   getConfig,
+  getStatus,
   getStaticUrl,
   listTemplates,
   createTemplate,
@@ -43,6 +44,7 @@ lowerThirdRouter.get("/thumbnail/:userId/:templateId", protect, requireProductAc
 
 // ── Config (safe, no secrets) ────────────────────────────────────────────────
 lowerThirdRouter.get("/config", getConfig);
+lowerThirdRouter.get("/status", getStatus);
 lowerThirdRouter.get("/static-url", getStaticUrl);
 
 // ── Custom template CRUD (user-scoped) ───────────────────────────────────────

@@ -5,12 +5,18 @@ import {
   ObjectNotFoundError,
 } from "../media/s3.service.js";
 import { randomUUID } from "crypto";
+import {
+  ltBaseUrl as getLTBaseUrl,
+  isLtConfigured,
+  createLtProbe,
+  relayUpstream,
+  unreachableReply,
+} from "./lt-service.js";
 
 // ─── Environment ──────────────────────────────────────────────────────────────
 
-const getLTBaseUrl = () => {
-  return (process.env.LT_BASE_URL || "http://localhost:3400").replace(/\/$/, "");
-};
+const probeLtService = createLtProbe();
+let lastLoggedReachable: boolean | null = null;
 
 const LT_API_KEY = process.env.LT_API_KEY || "";
 const getR2PublicUrl = () => {
@@ -55,11 +61,18 @@ export const pushState = async (req: Request, res: Response) => {
         enabled,
       }),
     });
-    const data = await response.json();
-    res.status(response.status).json(data);
+    const reply = await relayUpstream(response);
+    if (reply.status >= 400) {
+      console.error(`[LT Proxy] Service answered ${response.status} for ${userId}:`, reply.body);
+    }
+    res.status(reply.status).json(reply.body);
   } catch (err: any) {
-    console.error("[LT Proxy] Failed to reach lower-thirds service:", err.message);
-    res.status(502).json({ error: "Lower-thirds service unavailable" });
+    console.error(
+      `[LT Proxy] Failed to reach lower-thirds service at ${getLTBaseUrl()}${isLtConfigured() ? "" : " (LT_BASE_URL is not set)"}:`,
+      err.message,
+    );
+    const reply = unreachableReply();
+    res.status(reply.status).json(reply.body);
   }
 };
 
@@ -89,11 +102,12 @@ export const pushPreview = async (req: Request, res: Response) => {
         }),
       }
     );
-    const data = await response.json();
-    res.status(response.status).json(data);
+    const reply = await relayUpstream(response);
+    res.status(reply.status).json(reply.body);
   } catch (err: any) {
     console.error("[LT Preview Proxy] Failed:", err.message);
-    res.status(502).json({ error: "Lower-thirds service unavailable" });
+    const reply = unreachableReply();
+    res.status(reply.status).json(reply.body);
   }
 };
 
@@ -228,7 +242,35 @@ export const serveThumbnail = async (req: Request, res: Response) => {
 // ─── Config (safe, no secrets) ────────────────────────────────────────────────
 
 export const getConfig = (_req: Request, res: Response) => {
-  res.json({ ltBaseUrl: getLTBaseUrl() });
+  // `configured` is new and additive: older clients read ltBaseUrl and ignore it.
+  res.json({ ltBaseUrl: getLTBaseUrl(), configured: isLtConfigured() });
+};
+
+/**
+ * Is the output service actually there?
+ *
+ * Kept apart from /config on purpose: /config answers instantly and is read on
+ * every page that shows a URL, while this waits (up to a couple of seconds) for
+ * the service to answer. Same data classes as /config, no secrets.
+ */
+export const getStatus = async (_req: Request, res: Response) => {
+  const base = getLTBaseUrl();
+  const configured = isLtConfigured();
+  const reachable = await probeLtService(base);
+
+  // Say it in the log when the answer changes, not on every poll.
+  if (lastLoggedReachable !== reachable) {
+    lastLoggedReachable = reachable;
+    if (reachable) {
+      console.log(`[LT] Output service reachable at ${base}`);
+    } else {
+      console.warn(
+        `[LT] Output service NOT reachable at ${base}${configured ? "" : " — LT_BASE_URL is not set, so the localhost default is being used"}. Lower-third and Main/NDI preview pages will stay empty until it is.`,
+      );
+    }
+  }
+
+  res.json({ ltBaseUrl: base, configured, reachable });
 };
 
 export const getStaticUrl = (_req: Request, res: Response) => {

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { LowerThirdTemplate, LowerThirdBindingData } from "@/features/lowerThird/types";
 import { DEFAULT_TEMPLATES, getPlaceholderData } from "@/features/lowerThird/defaultTemplates";
+import { NO_USER_FAILURE, postLtPush, type PushResult } from "@/lib/ltPush";
 
 const STORAGE_KEY = "qworship-lower-third";
 const CUSTOM_TEMPLATES_KEY = "qworship-lower-third-custom-templates"; // write-through cache only
@@ -57,7 +58,7 @@ interface LowerThirdState {
   /** Pushes `template` with realistic sample text to the real OBS/NDI room
    *  (isVisible: true), so it can be verified live without needing an
    *  actual Bible verse/song/announcement in progress. */
-  previewTemplate: (template: LowerThirdTemplate, forUserId?: string | number | null) => void;
+  previewTemplate: (template: LowerThirdTemplate, forUserId?: string | number | null) => Promise<PushResult>;
   getSelectedTemplate: () => LowerThirdTemplate | undefined;
   getScriptureTemplate: () => LowerThirdTemplate | undefined;
   getLyricTemplate: () => LowerThirdTemplate | undefined;
@@ -250,7 +251,7 @@ export const useLowerThirdStore = create<LowerThirdState>((set, get) => {
       activeData: LowerThirdBindingData | null;
     }>,
     directUserId?: string | number | null,
-  ) {
+  ): Promise<PushResult> {
     const state = get();
     const userId = directUserId ?? state.userId ?? _resolvedUserId;
     console.log(
@@ -263,7 +264,9 @@ export const useLowerThirdStore = create<LowerThirdState>((set, get) => {
     );
     if (!userId) {
       console.warn("[LT] pushToServer: userId is null, aborting push");
-      return; // No user ID — can't route to the microservice room
+      // No user ID — can't route to the microservice room. Said out loud now,
+      // not swallowed: Preview used to toast "Sent to stream" over this.
+      return Promise.resolve(NO_USER_FAILURE);
     }
 
     const resolvedTemplateId =
@@ -288,22 +291,11 @@ export const useLowerThirdStore = create<LowerThirdState>((set, get) => {
       "[LT] pushToServer: fetching /api/lower-third/push with body:",
       body,
     );
-    fetch("/api/lower-third/push", {
-      method: "POST",
-      credentials: "include",
-      headers: getAuthHeaders(),
-      body: JSON.stringify(body),
-    })
-      .then((r) => {
-        if (!r.ok)
-          console.error(
-            "[LT] pushToServer: proxy returned",
-            r.status,
-            r.statusText,
-          );
-        else console.log("[LT] pushToServer: success", r.status);
-      })
-      .catch((err) => console.error("[LT] pushToServer: fetch error", err));
+    return postLtPush(body, getAuthHeaders()).then((result) => {
+      if (result.ok) console.log("[LT] pushToServer: success");
+      else console.error("[LT] pushToServer failed:", result.reason, result.description);
+      return result;
+    });
   }
 
   return {
@@ -578,7 +570,7 @@ export const useLowerThirdStore = create<LowerThirdState>((set, get) => {
         selectedTemplateId: template.id,
       });
       get().broadcastState();
-      pushToServer(
+      return pushToServer(
         {
           activeData,
           isVisible: true,

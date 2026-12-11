@@ -1,6 +1,8 @@
 import { useState, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
+import { useLtService } from "@/hooks/useLtService";
+import { LtServiceNotice } from "@/components/ltService/LtServiceNotice";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -128,15 +130,8 @@ export function LowerThirdSettingsPage({ onClose }: LowerThirdSettingsPageProps)
   const authUser = useAuthStore((s) => s.user);
 
   // ── OBS URL ───────────────────────────────────────────────────────────────
-  const [ltBase, setLtBase] = useState("http://localhost:3400");
+  const { baseUrl: ltBase, health: ltHealth } = useLtService();
   const [copiedUrl, setCopiedUrl] = useState(false);
-
-  useEffect(() => {
-    fetch("/api/lower-third/config", { credentials: "include" })
-      .then((r) => r.json())
-      .then((d) => { if (d.ltBaseUrl) setLtBase(d.ltBaseUrl); })
-      .catch(() => {});
-  }, []);
 
   const renderUrl = authUser?.id
     ? `${ltBase}/r/${authUser.id}`
@@ -485,6 +480,8 @@ export function LowerThirdSettingsPage({ onClose }: LowerThirdSettingsPageProps)
         </Button>
       </div>
 
+      <LtServiceNotice health={ltHealth} className="mx-8 mt-4 flex-shrink-0" />
+
       {/* ── Template grid ──────────────────────────────────────────────── */}
       <div className="flex-1 overflow-y-auto px-8 py-6 scrollbar-thin scrollbar-thumb-[#4a4560] scrollbar-track-transparent">
         {displayedTemplates.length === 0 ? (
@@ -524,10 +521,22 @@ export function LowerThirdSettingsPage({ onClose }: LowerThirdSettingsPageProps)
                   }`}
                   onClick={() => {
                     setActiveIdForTab(template.id);
-                    previewTemplate(template);
-                    toast({
-                      title: "Sent to stream",
-                      description: `"${template.name}" is now live on your OBS/NDI source with sample text.`,
+                    // Passing the id the URL above is built from keeps the push
+                    // and the page OBS opens on the same room. Only claim
+                    // success once the push actually landed.
+                    void previewTemplate(template, authUser?.id).then((result) => {
+                      if (result.ok) {
+                        toast({
+                          title: "Sent to stream",
+                          description: `"${template.name}" is now live on your OBS/NDI source with sample text.`,
+                        });
+                      } else {
+                        toast({
+                          title: result.title,
+                          description: result.description,
+                          variant: "destructive",
+                        });
+                      }
                     });
                   }}
                 >
