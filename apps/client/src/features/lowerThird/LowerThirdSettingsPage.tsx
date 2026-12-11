@@ -3,6 +3,8 @@ import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { useLtService } from "@/hooks/useLtService";
 import { LtServiceNotice } from "@/components/ltService/LtServiceNotice";
+import { OutputPreviewDialog } from "@/components/ltService/OutputPreviewDialog";
+import { Eye as PreviewIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -132,6 +134,7 @@ export function LowerThirdSettingsPage({ onClose }: LowerThirdSettingsPageProps)
   // ── OBS URL ───────────────────────────────────────────────────────────────
   const { baseUrl: ltBase, health: ltHealth } = useLtService();
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const renderUrl = authUser?.id
     ? `${ltBase}/r/${authUser.id}`
@@ -467,6 +470,16 @@ export function LowerThirdSettingsPage({ onClose }: LowerThirdSettingsPageProps)
           Click any template below to preview it live on your OBS/NDI source
         </p>
         <Button
+          onClick={() => setPreviewOpen(true)}
+          variant="outline"
+          size="sm"
+          className="mr-2 border-purple-500/40 text-purple-300 hover:bg-purple-600/20 bg-purple-500/5"
+          data-testid="button-preview-screen"
+        >
+          <PreviewIcon className="w-4 h-4 mr-1.5" />
+          Preview screen
+        </Button>
+        <Button
           onClick={() => {
             if (activeIdForTab) navigate(`/lower-third-editor/${activeIdForTab}`);
           }}
@@ -481,6 +494,11 @@ export function LowerThirdSettingsPage({ onClose }: LowerThirdSettingsPageProps)
       </div>
 
       <LtServiceNotice health={ltHealth} className="mx-8 mt-4 flex-shrink-0" />
+      <OutputPreviewDialog
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        kind="lowerThird"
+      />
 
       {/* ── Template grid ──────────────────────────────────────────────── */}
       <div className="flex-1 overflow-y-auto px-8 py-6 scrollbar-thin scrollbar-thumb-[#4a4560] scrollbar-track-transparent">

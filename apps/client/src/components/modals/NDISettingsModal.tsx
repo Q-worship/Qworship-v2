@@ -19,6 +19,9 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useLtService } from "@/hooks/useLtService";
 import { LtServiceNotice } from "@/components/ltService/LtServiceNotice";
+import { OutputPreviewDialog } from "@/components/ltService/OutputPreviewDialog";
+import { Eye as PreviewIcon } from "lucide-react";
+import type { OutputKind } from "@/lib/outputPreview";
 
 interface NDISettingsModalProps {
   isOpen: boolean;
@@ -30,6 +33,7 @@ export function NDISettingsModal({ isOpen, onClose }: NDISettingsModalProps) {
   const { getRenderUrl } = useLowerThirdStore();
   const { toast } = useToast();
   const { baseUrl: ltBase, health: ltHealth } = useLtService();
+  const [previewKind, setPreviewKind] = useState<OutputKind | null>(null);
   const [activeTab, setActiveTab] = useState<"windows" | "macos">("windows");
 
   const userId = user?.id || "me";
@@ -85,6 +89,11 @@ export function NDISettingsModal({ isOpen, onClose }: NDISettingsModalProps) {
             </div>
 
             <LtServiceNotice health={ltHealth} className="mb-6" />
+            <OutputPreviewDialog
+              open={previewKind !== null}
+              onClose={() => setPreviewKind(null)}
+              kind={previewKind ?? "main"}
+            />
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
               {/* Left Column: Main Settings */}
@@ -132,6 +141,13 @@ export function NDISettingsModal({ isOpen, onClose }: NDISettingsModalProps) {
                           value={audienceUrl}
                         />
                         <button
+                          onClick={() => setPreviewKind("main")}
+                          className="bg-white/5 text-slate-200 px-4 rounded-lg flex items-center gap-2 justify-center hover:bg-white/10 transition-colors border border-white/10 font-bold text-sm"
+                          data-testid="button-preview-main">
+                          <PreviewIcon className="w-4 h-4" />
+                          Preview
+                        </button>
+                        <button
                           onClick={() =>
                             handleCopy(audienceUrl, "Audience Screen URL")
                           }
@@ -152,6 +168,13 @@ export function NDISettingsModal({ isOpen, onClose }: NDISettingsModalProps) {
                           type="text"
                           value={lowerThirdUrl}
                         />
+                        <button
+                          onClick={() => setPreviewKind("lowerThird")}
+                          className="bg-white/5 text-slate-200 px-4 rounded-lg flex items-center gap-2 justify-center hover:bg-white/10 transition-colors border border-white/10 font-bold text-sm"
+                          data-testid="button-preview-lower-third">
+                          <PreviewIcon className="w-4 h-4" />
+                          Preview
+                        </button>
                         <button
                           onClick={() =>
                             handleCopy(lowerThirdUrl, "Lower Third URL")

@@ -9,6 +9,8 @@ import { BackgroundMediaPicker } from "./BackgroundMediaPicker";
 import { useAuthStore } from "@/features/auth/auth.store";
 import { useLtService } from "@/hooks/useLtService";
 import { LtServiceNotice } from "@/components/ltService/LtServiceNotice";
+import { OutputPreviewDialog } from "@/components/ltService/OutputPreviewDialog";
+import { Eye as PreviewIcon } from "lucide-react";
 import { PositionPicker } from "@/features/dashboard/components/PositionPicker";
 import { FONT_OPTIONS } from "@/features/dashboard/lib/fontOptions";
 import {
@@ -321,6 +323,7 @@ export function MainPresentationSettingsPage({
 
   const { baseUrl: ltBase, health: ltHealth } = useLtService();
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [typographyTab, setTypographyTab] = useState<"content" | "reference">("content");
 
   const renderUrl = authUser?.id
@@ -427,6 +430,16 @@ export function MainPresentationSettingsPage({
               )}
               {copiedUrl ? "Copied!" : "Copy URL"}
             </button>
+            <button
+              type="button"
+              onClick={() => setPreviewOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-2.5 bg-gray-800 border border-gray-700/60 rounded-lg text-sm font-semibold text-gray-300 hover:text-white hover:bg-gray-700 transition-colors flex-shrink-0"
+              title="See the output screen here, exactly as OBS and NDI receive it"
+              data-testid="button-preview-screen"
+            >
+              <PreviewIcon className="w-4 h-4" />
+              Preview screen
+            </button>
             <a
               href={renderUrl}
               target="_blank"
@@ -466,6 +479,11 @@ export function MainPresentationSettingsPage({
       </div>
 
       <LtServiceNotice health={ltHealth} className="mx-8 mt-4 flex-shrink-0" />
+      <OutputPreviewDialog
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        kind="main"
+      />
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto px-8 py-8 relative">
