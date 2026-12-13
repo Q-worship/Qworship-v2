@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { FeatureId } from "@qworship/shared";
 import { PlanSelectionModal } from "./PlanSelectionModal";
+import { ListenBlockedModal, type ListenBlockedReason } from "./ListenBlockedModal";
 
 /**
  * One place that opens the plan modal, from anywhere.
@@ -19,6 +20,17 @@ interface UpgradeContextValue {
   /** Open the plan modal, optionally highlighting what was just refused. */
   openUpgrade: (featureId?: FeatureId) => void;
   closeUpgrade: () => void;
+  /**
+   * Explain why hands-free listening would not start, then offer the plans.
+   *
+   * Separate from `openUpgrade` because an allowance is not a feature: no
+   * `FeatureId` describes "out of hours", and the plan modal alone does not
+   * say what happened. Lives here for the same reason the plan modal does —
+   * the Live Console and the dashboard widget both start listening, they may
+   * not import from one another, and one dialog mounted at the root is how
+   * they share it.
+   */
+  openListenBlocked: (reason: ListenBlockedReason) => void;
 }
 
 const UpgradeContext = createContext<UpgradeContextValue | null>(null);
@@ -26,20 +38,41 @@ const UpgradeContext = createContext<UpgradeContextValue | null>(null);
 export function UpgradeProvider({ children }: { children: ReactNode }) {
   const [reason, setReason] = useState<FeatureId | null>(null);
   const [open, setOpen] = useState(false);
+  const [blocked, setBlocked] = useState<ListenBlockedReason | null>(null);
 
   const openUpgrade = useCallback((featureId?: FeatureId) => {
     setReason(featureId ?? null);
+    // Never both at once: arriving at the plans is the end of the explanation,
+    // and a dialog left open behind another is how a modal becomes a trap.
+    setBlocked(null);
     setOpen(true);
   }, []);
 
   const closeUpgrade = useCallback(() => setOpen(false), []);
 
-  const value = useMemo(() => ({ openUpgrade, closeUpgrade }), [openUpgrade, closeUpgrade]);
+  const openListenBlocked = useCallback((next: ListenBlockedReason) => {
+    setBlocked(next);
+  }, []);
+
+  const value = useMemo(
+    () => ({ openUpgrade, closeUpgrade, openListenBlocked }),
+    [openUpgrade, closeUpgrade, openListenBlocked],
+  );
 
   return (
     <UpgradeContext.Provider value={value}>
       {children}
       <PlanSelectionModal open={open} onOpenChange={setOpen} reason={reason} />
+      <ListenBlockedModal
+        reason={blocked}
+        open={blocked !== null}
+        onOpenChange={(next) => {
+          if (!next) setBlocked(null);
+        }}
+        // Hands straight over: the plan modal already carries both the plans
+        // and the hour packs, so there is nothing else to route through.
+        onContinue={() => openUpgrade()}
+      />
     </UpgradeContext.Provider>
   );
 }
@@ -54,5 +87,5 @@ export function UpgradeProvider({ children }: { children: ReactNode }) {
 export function useUpgradePrompt(): UpgradeContextValue {
   const context = useContext(UpgradeContext);
   if (context) return context;
-  return { openUpgrade: () => {}, closeUpgrade: () => {} };
+  return { openUpgrade: () => {}, closeUpgrade: () => {}, openListenBlocked: () => {} };
 }

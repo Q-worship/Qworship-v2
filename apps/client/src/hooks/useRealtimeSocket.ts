@@ -43,12 +43,26 @@ interface RealtimeSocketProps {
    * intervene.
    */
   onAllowance?: (notice: {
-    level: "warning" | "grace" | "stopped";
+    /**
+     * `blocked` is a refusal to START — nobody is mid-sentence, so it is the
+     * one an interrupting dialog belongs on. `stopped` is a stream already
+     * cut after its grace ran out, which happens DURING a service and must
+     * stay a toast. The server has always sent these as two message types;
+     * they used to be collapsed here, which left the client unable to tell a
+     * church turned away at the door from one cut off mid-sermon.
+     */
+    level: "warning" | "grace" | "stopped" | "blocked";
     message: string;
     remainingHours?: number;
     graceMinutes?: number;
     allowanceHours?: number;
     usedHours?: number;
+    /**
+     * Whether the allowance is a trial's, which never refills with the month.
+     * Absent from older servers, so a caller must treat undefined as "do not
+     * claim either way" rather than as false.
+     */
+    trialRun?: boolean;
   }) => void;
   /** QUOTE MODE (trial) */
   onVerseSuggestion?: (data: {
@@ -259,7 +273,12 @@ export const useRealtimeSocket = ({
           case "allowance_stopped":
             console.error("[RealtimeSocket] Allowance enforced:", data.message);
             allowanceStopHeard = true;
-            cb.onAllowance?.({ level: "stopped", message: data.message, ...data });
+            cb.onAllowance?.({
+              // Both end listening; only the first is a refusal to start.
+              level: data.type === "allowance_blocked" ? "blocked" : "stopped",
+              message: data.message,
+              ...data,
+            });
             break;
           case "error":
             console.error("[RealtimeSocket] Server error:", data.message);

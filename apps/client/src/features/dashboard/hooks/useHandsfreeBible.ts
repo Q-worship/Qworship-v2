@@ -23,6 +23,8 @@ import { parseBibleVersionCommand } from "../data/bibleTranslations";
 import { useBibleRAMCache } from "./useBibleRAMCache";
 import { useHFBQuoteMode } from "./useHFBQuoteMode"; // QUOTE MODE (trial)
 import { db } from "@/lib/db";
+import { useUpgradePrompt } from "@/components/upgrade/UpgradeContext";
+import { useCapabilities } from "@/hooks/useCapabilities";
 
 interface UseHandsfreeBibleProps {
   liveWindow: Window | null;
@@ -41,6 +43,10 @@ export const useHandsfreeBible = ({
   const effectivePanelActive = isPanelActive || isLeftPanelHfbActive;
 
   const { toast } = useToast();
+  // Both mounted at the app root, so the Live Console and the dashboard
+  // widget share one dialog rather than each growing their own.
+  const { openListenBlocked } = useUpgradePrompt();
+  const { trialExpired } = useCapabilities();
   const setHfbConnectionStatus = useHFBStore(
     (state) => state.setHfbConnectionStatus,
   );
@@ -1367,7 +1373,7 @@ export const useHandsfreeBible = ({
      * the corner of a screen.
      */
     onAllowance: (notice) => {
-      if (notice.level === "stopped") {
+      if (notice.level === "stopped" || notice.level === "blocked") {
         // The server has refused or ended the stream, so listening has ended too. This used to
         // only change the status text: the button stayed on "Stop" with a green "Listening"
         // light and the microphone stayed open, while nothing was being transcribed - the
@@ -1386,6 +1392,29 @@ export const useHandsfreeBible = ({
         setMicrophoneStatus("Hours used up");
         setDetectedCommands(notice.message);
       }
+
+      /*
+        A refusal to START gets the dialog; anything mid-service gets a toast.
+
+        The difference is who is standing where. `blocked` means the stream
+        never opened — nobody is mid-sentence, and the person is looking
+        straight at a button that did nothing, which a corner toast answers
+        far too quietly. `stopped` means a running service was just cut after
+        its grace, and putting a dialog over the screen at that moment would
+        be worse than the problem it explains.
+      */
+      if (notice.level === "blocked") {
+        openListenBlocked({
+          kind: "hours",
+          message: notice.message,
+          allowanceHours: notice.allowanceHours,
+          // Undefined when the server did not say, and the modal then keeps
+          // quiet about refilling rather than guessing which way it goes.
+          trialRun: notice.trialRun,
+        });
+        return;
+      }
+
       toast({
         title:
           notice.level === "warning"
@@ -1635,6 +1664,25 @@ export const useHandsfreeBible = ({
       setMicrophoneStatus("Idle");
       setDetectedCommands("Stopped listening");
     } else {
+      /*
+        A lapsed trial is explained before anything starts.
+
+        The socket only ever refuses on HOURS, so an account whose trial has
+        ended but still has hours would otherwise open a stream the plan no
+        longer covers — and one with no hours would be told about hours when
+        the real answer is that the trial finished. Checked here, where the
+        request begins, so nothing is started and the microphone is never
+        opened.
+
+        Only `trialExpired` counts as ended. A church SETTLED onto free is a
+        customer in good standing with its own two hours a month, and treating
+        that as expired is the exact mistake this product has made before.
+      */
+      if (trialExpired) {
+        openListenBlocked({ kind: "trialEnded" });
+        return;
+      }
+
       const attemptId = ++connectionAttemptRef.current;
       listeningRequestedAtRef.current = performance.now();
       firstPartialSeenRef.current = false;
