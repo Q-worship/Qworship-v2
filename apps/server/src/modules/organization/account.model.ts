@@ -92,6 +92,26 @@ export interface IAccount extends Document {
    * arriving after the trial ended is worse than none.
    */
   trialNoticesSent?: number[];
+  /**
+   * Hours notices already sent, as `<period>:<organizationId>:<state>`.
+   *
+   * Claimed the same conditional way `trialNoticesSent` is, and for a sharper
+   * reason: a church that has been refused retries. Somebody pressing listen
+   * eight times in a minute must not send eight emails, and two app instances
+   * must not each send one.
+   *
+   * The period in the key is the one usage is actually COUNTED over, so it is
+   * `2026-12` for a church on a calendar month and `trial` for one inside its
+   * trial window. That gives each exactly the right cadence without a second
+   * rule: a monthly church may be told again when its allowance refills and
+   * the key changes, while a trial — one budget for the whole run, which
+   * never refills — is told once and not again.
+   *
+   * Keyed per church, because hours are per church and never pooled: a
+   * network's head office needs telling about each branch that runs out, not
+   * only the first.
+   */
+  hoursNoticesSent?: string[];
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
   /** Extra slots granted by an admin, outside the plan. */
@@ -125,6 +145,7 @@ const AccountSchema = new Schema<IAccount>(
     trialEndsAt: { type: Date, index: true },
     trialHours: { type: Number },
     trialNoticesSent: { type: [Number], default: undefined },
+    hoursNoticesSent: { type: [String], default: undefined },
     stripeCustomerId: { type: String },
     stripeSubscriptionId: { type: String },
     bonusSlots: { type: Number, default: 0 },

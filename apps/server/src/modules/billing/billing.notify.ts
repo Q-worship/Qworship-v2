@@ -1,7 +1,7 @@
-import { IAccount } from "../organization/account.model.js";
+import { Account, IAccount } from "../organization/account.model.js";
 import { User } from "../auth/auth.model.js";
 import { createNotification } from "../notifications/notification.service.js";
-import { emailConfigured, sendTrialEndingEmail } from "../auth/email.service.js";
+import { emailConfigured, sendHoursEmail, sendTrialEndingEmail } from "../auth/email.service.js";
 
 /**
  * Telling a church what just happened to its billing.
@@ -194,11 +194,87 @@ export async function notifyPlanEnded(account: IAccount): Promise<void> {
   }
 }
 
+/**
+ * Claims one hours notice for one church, so it is sent at most once.
+ *
+ * Conditional write, not a read-then-send: a refused church retries, and two
+ * app instances sweep the same rows. `$addToSet` on a filter that only
+ * matches an account WITHOUT the key means exactly one caller can match it,
+ * however many press the button at once.
+ *
+ * Returns false when somebody else has it, and the caller then sends nothing
+ * — the opposite order of the trial notices, where the in-app notice is sent
+ * after the claim because the claim covers both. Here the claim covers the
+ * EMAIL only: the in-app notice is cheap, lives in a list the owner can
+ * scroll, and is genuinely worth having once per session.
+ */
+async function claimHoursNotice(
+  account: IAccount,
+  key: string,
+): Promise<boolean> {
+  const claim = await Account.updateOne(
+    { _id: account._id, hoursNoticesSent: { $ne: key } },
+    { $addToSet: { hoursNoticesSent: key } },
+  );
+  return claim.modifiedCount === 1;
+}
+
+/**
+ * The hours notices, to an inbox, once per church per allowance period.
+ *
+ * Gated on BOTH preferences for the same reason the trial mail is: `trial` is
+ * whether to hear about this at all, `email` is whether this person takes
+ * mail. Absent means yes for both.
+ *
+ * Its own try/catch, so a mailer that throws cannot lose the in-app notice
+ * the caller sent a line earlier.
+ */
+async function emailHours(
+  account: IAccount,
+  owner: { email?: string; firstName?: string; notificationPreferences?: { email?: boolean } },
+  options: {
+    state: "low" | "exhausted";
+    churchName: string;
+    organizationId: string;
+    period: string;
+    remainingHours?: number;
+    allowanceHours: number;
+  },
+): Promise<void> {
+  if (!owner.email) return;
+  if (owner.notificationPreferences?.email === false) return;
+  // Checked rather than caught: this can fire on any session, and an
+  // unconfigured dev box would otherwise print a stack trace for a
+  // non-problem every time somebody tests the voice feature.
+  if (!emailConfigured()) return;
+
+  const key = `${options.period}:${options.organizationId}:${options.state}`;
+  if (!(await claimHoursNotice(account, key))) return;
+
+  const appUrl = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, "");
+  try {
+    await sendHoursEmail(owner.email, owner.firstName, {
+      state: options.state,
+      churchName: options.churchName,
+      remainingHours: options.remainingHours,
+      allowanceHours: options.allowanceHours,
+      // "trial" is what `hourUsage` reports when usage is counted over the
+      // trial window instead of a calendar month, and it decides whether
+      // waiting is honest advice.
+      trialRun: options.period === "trial",
+      buyUrl: `${appUrl}/dashboard-subscription/branches`,
+    });
+  } catch (error) {
+    console.error("[Billing] Could not email an hours notice:", error);
+  }
+}
+
 /** A church is close to spending its month's hours. */
 export async function notifyHoursLow(
   account: IAccount,
   churchName: string,
   remainingHours: number,
+  context?: { organizationId: string; period: string; allowanceHours: number },
 ): Promise<void> {
   try {
     const owner = await recipient(account, "trial");
@@ -213,8 +289,69 @@ export async function notifyHoursLow(
       actionUrl: "/dashboard-subscription/branches",
       metadata: { churchName, remainingHours },
     });
+    // The context is optional so the in-app notice still works for any caller
+    // that cannot supply it; without it there is no period to key the claim
+    // on, and an unkeyed email would be one per session.
+    if (context) {
+      await emailHours(account, owner, {
+        state: "low",
+        churchName,
+        organizationId: context.organizationId,
+        period: context.period,
+        remainingHours,
+        allowanceHours: context.allowanceHours,
+      });
+    }
   } catch (error) {
     console.error("[Billing] Could not notify low hours:", error);
+  }
+}
+
+/**
+ * A church was REFUSED when it tried to start listening.
+ *
+ * This had no notice of any kind. The socket sent the browser a message and
+ * closed, which reaches whoever is standing at the machine and nobody else —
+ * so an owner could not find out that their church had been unable to use
+ * hands-free Bible for a month, and the fifteen churches in that state when
+ * this was written had never been told by anything that persists.
+ *
+ * Distinct from `notifyHoursLow`, which is a warning with time to spare, and
+ * from `notifyBufferPrompt`, which fires mid-service and only for owners who
+ * switched auto-refill on. This one is "it just stopped you", and it is the
+ * one worth an inbox.
+ */
+export async function notifyHoursExhausted(
+  account: IAccount,
+  churchName: string,
+  context: { organizationId: string; period: string; allowanceHours: number },
+): Promise<void> {
+  try {
+    const owner = await recipient(account, "trial");
+    if (!owner) return;
+    const refills =
+      context.period === "trial"
+        ? "Your trial's hours do not refill before it ends."
+        : "Your allowance refills on the 1st.";
+    await createNotification({
+      userId: owner._id as any,
+      type: "hours_exhausted",
+      category: "subscription",
+      title: `${churchName} could not start hands-free Bible`,
+      message: `All ${context.allowanceHours} hours have been used, so listening was refused. ${refills} Everything else still works.`,
+      icon: "Clock",
+      actionUrl: "/dashboard-subscription/branches",
+      metadata: { churchName, allowanceHours: context.allowanceHours, period: context.period },
+    });
+    await emailHours(account, owner, {
+      state: "exhausted",
+      churchName,
+      organizationId: context.organizationId,
+      period: context.period,
+      allowanceHours: context.allowanceHours,
+    });
+  } catch (error) {
+    console.error("[Billing] Could not notify exhausted hours:", error);
   }
 }
 

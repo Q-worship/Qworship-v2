@@ -218,14 +218,59 @@ async function notifyLowHours(
     const { Organization } = await import("../organization/organization.model.js");
     const { Account } = await import("../organization/account.model.js");
     const { notifyHoursLow } = await import("../billing/billing.notify.js");
+    const { hourUsage } = await import("../organization/account.service.js");
 
     const church = await Organization.findById(guard.organizationId).select("accountId name").lean();
     if (!church?.accountId) return;
     const account = await Account.findById(church.accountId);
     if (!account) return;
-    await notifyHoursLow(account, church.name, remainingHours);
+    // Asked for, not assumed: `hourUsage` is what decides whether this church
+    // is counted over a calendar month or its trial window, and the email
+    // says different things about waiting in each case. The claim that stops
+    // one email per session is keyed on it too.
+    const usage = await hourUsage(account, guard.organizationId);
+    await notifyHoursLow(account, church.name, remainingHours, {
+      organizationId: String(guard.organizationId),
+      period: usage.period,
+      allowanceHours: guard.allowanceHours,
+    });
   } catch (error) {
     console.error("[Usage] Could not record a low-hours notice:", error);
+  }
+}
+
+/**
+ * Tells the owner their church was turned away before it started.
+ *
+ * Fire-and-forget, and deliberately NOT awaited by the refusal path: the
+ * socket must send its reason and close whatever a notification does. A
+ * church that cannot start is already waiting at a microphone.
+ */
+async function notifyRefused(
+  organizationId: string | { toString(): string },
+  churchName: string,
+  allowanceHours: number,
+  period: string,
+): Promise<void> {
+  const orgId = String(organizationId);
+  try {
+    const { Organization } = await import("../organization/organization.model.js");
+    const { Account } = await import("../organization/account.model.js");
+    const { notifyHoursExhausted } = await import("../billing/billing.notify.js");
+
+    const church = await Organization.findById(orgId).select("accountId").lean();
+    if (!church?.accountId) return;
+    const account = await Account.findById(church.accountId);
+    if (!account) return;
+    // The period comes from the allowance the caller already read, so this
+    // does not ask the database a second time for something just computed.
+    await notifyHoursExhausted(account, churchName, {
+      organizationId: orgId,
+      period,
+      allowanceHours,
+    });
+  } catch (error) {
+    console.error("[Usage] Could not record a refusal notice:", error);
   }
 }
 
@@ -449,9 +494,23 @@ export function setupAudioSocket(server: Server) {
                   type: "allowance_blocked",
                   allowanceHours: allowance.allowanceHours,
                   usedHours: allowance.usedHours,
-                  message: `${allowance.churchName} has used all ${allowance.allowanceHours} hands-free Bible hours for this month. Buy more hours to start again.`,
+                  // Lets the client say whether waiting would help. A trial's
+                  // hours do not refill with the month, so the dialog must
+                  // not offer that as a way out.
+                  trialRun: allowance.period === "trial",
+                  message: `${allowance.churchName} has used all ${allowance.allowanceHours} hands-free Bible hours${allowance.period === "trial" ? " included with the trial" : " for this month"}. Buy more hours to start again.`,
                 }));
               } catch {}
+              // Not awaited: the socket owes this church a reason and a
+              // close, and neither may wait on a mailer. The notice is
+              // claimed once per allowance period, so the retries that
+              // follow a refusal do not become a run of identical emails.
+              void notifyRefused(
+                organizationId,
+                allowance.churchName,
+                allowance.allowanceHours,
+                allowance.period,
+              );
               ws.close(4402, "Monthly hours used up");
               return;
             }

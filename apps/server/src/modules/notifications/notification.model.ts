@@ -38,6 +38,9 @@ const NotificationSchema = new Schema<INotification>(
         'payment_recovered',
         'plan_ended',
         'hours_low',
+        // Refused at session start, rather than warned while running. Added
+        // with the notify function, per the warning below.
+        'hours_exhausted',
         'payment_disputed',
         'topup_refunded',
         'storage_low',

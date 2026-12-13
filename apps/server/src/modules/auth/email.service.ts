@@ -109,6 +109,84 @@ export async function sendTrialEndingEmail(
   });
 }
 
+/**
+ * Hands-free Bible hours running low, or spent, to the owner's inbox.
+ *
+ * The in-app notices for hours have always existed and have the same hole the
+ * trial notices had: they reach a church only if somebody is looking at
+ * Q-worship. Hours, worse than a trial date, run out DURING a service — and
+ * the refusal that follows happens at the moment somebody presses listen in
+ * front of a congregation. So this is the half that reaches a person who is
+ * not watching the screen, in time to act before Sunday.
+ *
+ * Deliberately NOT a threat, and not a bill. Nothing else stops working: the
+ * church keeps its songs, its projection, its order of service and its
+ * on-screen Bible. Only the hands-free listening is paused. Saying otherwise
+ * to sell a top-up would be a lie we would have to keep telling.
+ *
+ * `trialRun` changes the one fact that matters for what to do next. A church
+ * counted over a calendar month gets its allowance back on the 1st, so
+ * waiting is a real option and the mail says so. A church inside its trial
+ * has ONE budget for the whole thirty days and nothing resets, so telling it
+ * to wait for the month would be false.
+ */
+export async function sendHoursEmail(
+  to: string,
+  firstName: string | undefined,
+  options: {
+    state: "low" | "exhausted";
+    churchName: string;
+    remainingHours?: number;
+    allowanceHours: number;
+    trialRun: boolean;
+    buyUrl: string;
+  },
+) {
+  const { state, churchName, remainingHours = 0, allowanceHours, trialRun, buyUrl } = options;
+  const spent = state === "exhausted";
+
+  const subject = spent
+    ? `${churchName} has used its hands-free Bible hours`
+    : `${churchName} is running low on hands-free Bible hours`;
+
+  const headline = spent
+    ? `${churchName} has used all ${allowanceHours} of its hands-free Bible hours.`
+    : `${churchName} has ${remainingHours.toFixed(1)} of its ${allowanceHours} hands-free Bible hours left.`;
+
+  // What happens if they do nothing — the honest answer, and it differs.
+  const ifNothing = trialRun
+    ? "Your trial's hours are a single budget for the whole thirty days, so they will not refill before it ends. When the trial finishes, your church moves to the free plan and gets a fresh allowance every month."
+    : "Your allowance refills on the 1st of next month, so you can also simply wait.";
+
+  const stillWorks =
+    "Everything else carries on as normal — your songs, projection, order of service and the on-screen Bible are all untouched. Only the hands-free listening is paused.";
+
+  const action = spent
+    ? "Buy more hours to start listening again"
+    : "Top up now so a service is never interrupted";
+
+  const text =
+    `Hello ${firstName || "there"},\n\n` +
+    `${headline}\n\n` +
+    `${stillWorks}\n\n` +
+    `${ifNothing}\n\n` +
+    `${action}: ${buyUrl}\n`;
+
+  await createTransport().sendMail({
+    from: sender(),
+    to: { address: to, name: firstName || to },
+    subject,
+    text,
+    html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#111111">
+      <h2 style="margin:0 0 16px">${escapeHtml(headline)}</h2>
+      <p>Hello ${escapeHtml(firstName || "there")},</p>
+      <p><strong>${escapeHtml(stillWorks)}</strong></p>
+      <p>${escapeHtml(ifNothing)}</p>
+      <p style="margin:24px 0"><a href="${escapeHtml(buyUrl)}" style="display:inline-block;padding:12px 20px;background:#6d28d9;color:#fff;text-decoration:none;border-radius:8px">${escapeHtml(action)}</a></p>
+    </div>`,
+  });
+}
+
 export async function sendVerificationEmail(to: string, firstName: string | undefined, code: string) {
   const siteUrl = (process.env.PUBLIC_SITE_URL || 'https://qworship.com').replace(/\/$/, '');
   const codeCells = code.split('').map((digit, index) => `<td style="width:54px;height:68px;text-align:center;vertical-align:middle;font-family:Arial,sans-serif;font-size:21px;font-weight:600;color:#111111;border-right:${index === code.length - 1 ? '0' : '1px solid #dedfe5'};">${digit}</td>`).join('');
