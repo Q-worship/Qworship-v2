@@ -255,7 +255,9 @@ export interface Capabilities {
   features: FeatureMap;
 }
 
-export const CAPABILITIES_KEY = ["/api/billing/capabilities"] as const;
+// Defined a layer down so `apiResult.ts` can invalidate it without importing
+// this module. Re-exported here because this is where callers look for it.
+export { CAPABILITIES_KEY } from "./capabilityKey";
 
 export function fetchCapabilities(): Promise<{ capabilities: Capabilities }> {
   return get("/api/billing/capabilities");
