@@ -61,7 +61,7 @@ export function HFBTranslationControls({
    * refuse. Here, the UI gate is the enforcement.
    */
   const { can } = useCapabilities();
-  const { openUpgrade } = useUpgradePrompt();
+  const { openFeatureNotice } = useUpgradePrompt();
   const canUseAllVersions = can("bible.allVersions");
   const lockedFor = (code: string) => bibleVersionNeedsPlan(code) && !canUseAllVersions;
 
@@ -90,7 +90,7 @@ export function HFBTranslationControls({
     // translation is left open — the dropdown, the pinned row and anything
     // added later all come through this one function.
     if (lockedFor(version)) {
-      openUpgrade("bible.allVersions");
+      openFeatureNotice("bible.allVersions");
       return;
     }
     if (onVersionSelect) {
@@ -189,11 +189,11 @@ export function HFBTranslationControls({
             onClick={() => void selectVersion(item.code)}
             className={`flex-1 py-1.5 text-[11px] font-bold rounded transition-all tracking-wide ${
               lockedFor(item.code)
-                ? "text-gray-500"
+                ? "text-gray-300 hover:brightness-110"
                 : activeCode === item.code ? "text-white" : "text-gray-300 hover:brightness-110"
             }`}
             style={lockedFor(item.code)
-              ? { background: "#0d1020", border: "1px solid rgba(255,255,255,0.04)", opacity: 0.5 }
+              ? { background: "#0d1020", border: "1px solid rgba(255,255,255,0.08)" }
               : activeCode === item.code
                 ? accent === "cyan"
                   ? { background: "#0e7490", boxShadow: "0 0 8px rgba(14,116,144,0.5)" }
@@ -242,12 +242,12 @@ export function HFBTranslationControls({
                     }`}
                   >
                     <span className={`w-24 shrink-0 py-2 rounded-md bg-[#100326] text-center text-xs font-bold ${
-                      lockedFor(item.code) ? "text-purple-200/40" : "text-purple-200"
+                      lockedFor(item.code) ? "text-purple-200/75" : "text-purple-200"
                     }`}>
                       {item.abbreviation}
                     </span>
                     <span className={`min-w-0 text-xs leading-snug ${
-                      lockedFor(item.code) ? "text-purple-100/35" : "text-purple-100/70"
+                      lockedFor(item.code) ? "text-purple-100/60" : "text-purple-100/70"
                     }`}>{item.displayName}</span>
                     {lockedFor(item.code) && (
                       <span className="ml-auto shrink-0 rounded-full bg-[#8b3dff]/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#b388ff]">
@@ -291,29 +291,52 @@ export function HFBTranslationControls({
               {BIBLE_TRANSLATIONS.map(item => {
                 const checked = draftPinned.includes(item.code);
                 // Pinning a translation the plan does not include would put a
-                // locked button in the top bar permanently.
+                // permanently locked button in the top bar.
                 const locked = lockedFor(item.code);
-                const disabled = locked || (!checked && draftPinned.length >= 6);
+                // The six-pin cap genuinely disables a row — there is nothing
+                // to explain and nothing to buy. The PLAN never does: a
+                // locked row stays pressable and answers with what Standard
+                // includes, because a row that cannot be pressed cannot say
+                // why. Two different reasons, so two different behaviours.
+                const atCap = !checked && draftPinned.length >= 6;
+                const press = () => {
+                  if (locked) {
+                    openFeatureNotice("bible.allVersions");
+                    return;
+                  }
+                  if (atCap) return;
+                  toggleDraft(item.code);
+                };
                 return (
                   <div
                     key={item.code}
                     role="button"
-                    tabIndex={disabled ? -1 : 0}
-                    aria-disabled={disabled}
-                    onClick={() => { if (!disabled) toggleDraft(item.code); }}
+                    tabIndex={atCap ? -1 : 0}
+                    aria-disabled={atCap}
+                    onClick={press}
                     onKeyDown={event => {
-                      if (!disabled && (event.key === "Enter" || event.key === " ")) {
+                      if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
-                        toggleDraft(item.code);
+                        press();
                       }
                     }}
                     className={`flex items-center gap-3 rounded-md border px-4 py-3 text-left transition-colors ${
                       checked
                         ? "border-purple-500 bg-[#16052f]"
                         : "border-transparent bg-[#160b31] hover:border-purple-700/60"
-                    } ${disabled ? "opacity-45 cursor-not-allowed" : "cursor-pointer"}`}
+                    } ${atCap ? "opacity-45 cursor-not-allowed" : "cursor-pointer"}`}
                   >
-                    <Switch checked={checked} disabled={disabled} tabIndex={-1} />
+                    {/*
+                      Inert so the whole row is the one control: a disabled
+                      switch swallows the click that should have reached the
+                      row and opened the dialog.
+                    */}
+                    <Switch
+                      checked={checked}
+                      disabled={atCap}
+                      tabIndex={-1}
+                      className="pointer-events-none"
+                    />
                     <strong className="w-16 text-xs text-purple-100">{item.abbreviation}</strong>
                     <span className="text-[11px] text-purple-100/55">{item.displayName}</span>
                     {locked && (

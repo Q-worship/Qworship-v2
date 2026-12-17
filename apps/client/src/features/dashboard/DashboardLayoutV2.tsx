@@ -146,7 +146,7 @@ export const QworshipHomeV2Base = (): JSX.Element => {
   // rest are Standard and render locked rather than failing on click.
   const { can: canUseFeature } = useCapabilities();
   const canUseAllVersions = canUseFeature("bible.allVersions");
-  const { openUpgrade } = useUpgradePrompt();
+  const { openFeatureNotice } = useUpgradePrompt();
 
   // Fetch current user data for profile display with error handling
   const {
@@ -5546,11 +5546,11 @@ export const QworshipHomeV2Base = (): JSX.Element => {
                       </button>
                     </div>
 
-                    {/* Bible Version Tabs. Versions beyond KJV are Standard:
-                        shown, dimmed, and opening the plan modal rather than
-                        selecting — the server refuses them anyway, and a tab
-                        that looks ready and then 402s mid-service is the one
-                        thing this must not do. */}
+                    {/* Bible Version Tabs. Versions beyond KJV are
+                        Standard: shown, pressable, and answering with what
+                        they are rather than selecting — the server refuses
+                        them anyway, and a tab that silently falls back
+                        mid-service is the one thing this must not do. */}
                     <div className="bg-[#444444] rounded-lg p-1 flex space-x-1 no-drag">
                       {["KJV", "NKJV", "NIV", "AMP", "GN", "MSG", "ESV"].map(
                         (version) => {
@@ -5562,7 +5562,7 @@ export const QworshipHomeV2Base = (): JSX.Element => {
                               title={locked ? "Every Bible version comes with Standard" : undefined}
                               onClick={() => {
                                 if (locked) {
-                                  openUpgrade("bible.allVersions");
+                                  openFeatureNotice("bible.allVersions");
                                   return;
                                 }
                                 setSelectedBibleVersion(version);
@@ -5570,7 +5570,7 @@ export const QworshipHomeV2Base = (): JSX.Element => {
                               }}
                               className={`px-4 py-2 rounded text-sm font-medium transition-colors ${
                                 locked
-                                  ? "text-gray-500 hover:bg-gray-700"
+                                  ? "text-gray-300 hover:bg-gray-600 hover:text-white"
                                   : selectedBibleVersion === version
                                     ? "bg-[#8356F3] text-white"
                                     : "text-gray-300 hover:text-white hover:bg-gray-600"

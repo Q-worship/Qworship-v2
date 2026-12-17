@@ -8,6 +8,8 @@ import { DynamicMediaSections } from "./DynamicMediaSections";
 import { useAuth } from "@/hooks/use-auth";
 import { useQuery } from "@tanstack/react-query";
 import { ImportFilesModal } from "@/features/dashboard/components/modals/ImportFilesModal";
+import { useCapabilities } from "@/hooks/useCapabilities";
+import { useUpgradePrompt } from "@/components/upgrade/UpgradeContext";
 
 interface MediaGallerySectionProps {
   activeTab: 'cloud-media' | 'my-media' | 'templates';
@@ -16,6 +18,17 @@ interface MediaGallerySectionProps {
 
 export const MediaGallerySection = ({ activeTab, onTabChange }: MediaGallerySectionProps): JSX.Element => {
   const { user } = useAuth();
+  /*
+    The cloud collections are Standard, and this tab strip is the SECOND one
+    in the product — the other lives in MediaBrowserContent, inside the
+    dashboard. That one was gated and this one was not, so /dashboard-assets
+    let a free church open Cloud Media and meet a 402 from
+    `GET /media/cloud-media` with nothing to explain it: the exact
+    looks-ready-then-fails state the gates exist to prevent.
+  */
+  const { can } = useCapabilities();
+  const { openFeatureNotice } = useUpgradePrompt();
+  const canUseCloudMedia = can("media.cloudCollections");
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   
   // Check if user has uploaded or used assets by fetching their media data
@@ -56,13 +69,30 @@ export const MediaGallerySection = ({ activeTab, onTabChange }: MediaGallerySect
 
           {/* Media tabs */}
           <div className="flex justify-center">
-            <Tabs value={activeTab} onValueChange={(value) => onTabChange(value as 'cloud-media' | 'my-media' | 'templates')} className="w-auto">
+            <Tabs
+              value={activeTab}
+              onValueChange={(value) => {
+                // Not disabled — pressed, and answered. The tab stays where
+                // it was rather than switching to a view that cannot load.
+                if (value === 'cloud-media' && !canUseCloudMedia) {
+                  openFeatureNotice("media.cloudCollections");
+                  return;
+                }
+                onTabChange(value as 'cloud-media' | 'my-media' | 'templates');
+              }}
+              className="w-auto"
+            >
               <TabsList className="bg-[#1d0d46] p-1 rounded-full">
                 <TabsTrigger
                   value="cloud-media"
-                  className="py-2 px-6 rounded-full text-white font-medium text-sm data-[state=active]:bg-[#8356f3]"
+                  className="py-2 px-6 rounded-full text-white font-medium text-sm data-[state=active]:bg-[#8356f3] flex items-center gap-2"
                 >
                   CLOUD MEDIA
+                  {!canUseCloudMedia && (
+                    <span className="rounded-full bg-[#8b3dff]/25 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-[#d9c2ff]">
+                      Standard
+                    </span>
+                  )}
                 </TabsTrigger>
                 <TabsTrigger
                   value="my-media"

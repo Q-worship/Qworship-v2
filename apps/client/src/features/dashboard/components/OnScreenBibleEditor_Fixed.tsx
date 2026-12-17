@@ -33,7 +33,7 @@ export const OnScreenBibleEditor: React.FC<OnScreenBibleEditorProps> = ({
   // Free keeps KJV; the rest come with Standard.
   const { can: canUseFeature } = useCapabilities();
   const canUseAllVersions = canUseFeature('bible.allVersions');
-  const { openUpgrade } = useUpgradePrompt();
+  const { openFeatureNotice } = useUpgradePrompt();
 
   // Display options
   const [showBibleReference, setShowBibleReference] = useState<string>(content?.referenceDisplay || 'every-slide');
@@ -235,7 +235,9 @@ export const OnScreenBibleEditor: React.FC<OnScreenBibleEditorProps> = ({
                     key={version}
                     title={locked ? 'Every Bible version comes with Standard' : undefined}
                     onClick={() =>
-                      locked ? openUpgrade('bible.allVersions') : handleVersionChange(version)
+                      locked
+                        ? openFeatureNotice('bible.allVersions')
+                        : handleVersionChange(version)
                     }
                     className={`px-3 py-1 text-xs rounded ${
                       locked

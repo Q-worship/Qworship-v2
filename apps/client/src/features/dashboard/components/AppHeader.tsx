@@ -173,7 +173,7 @@ export function AppHeader({
 }: AppHeaderProps) {
   // Sermons are the one menu entry a plan can withhold.
   const { can } = useCapabilities();
-  const { openUpgrade } = useUpgradePrompt();
+  const { openFeatureNotice } = useUpgradePrompt();
   const canUseSermons = can("sermons");
 
   return (
@@ -237,10 +237,10 @@ export function AppHeader({
                 onClick={() => {
                   // Sermons are Standard. Gated here as well as on the
                   // server, because being sent to a page that then refuses
-                  // every request is a worse way to learn it than a locked
-                  // menu item that says what it costs.
+                  // every request is a worse way to learn it than a menu
+                  // item that answers when pressed.
                   if (item.name === "Sermons" && !canUseSermons) {
-                    openUpgrade("sermons");
+                    openFeatureNotice("sermons");
                     setActiveDropdown(null);
                     return;
                   }

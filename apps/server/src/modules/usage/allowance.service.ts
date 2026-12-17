@@ -130,6 +130,19 @@ export class AllowanceGuard {
     return this.allowance.allowanceHours;
   }
 
+  /**
+   * Whether this allowance is a trial's.
+   *
+   * Carried through to the mid-session notices so they can say the one thing
+   * that differs: a monthly allowance refills, a trial's is a single budget
+   * for the whole run and the way on is to upgrade. The refusal at START
+   * already said this; the notices a church meets DURING a service did not,
+   * so a trialist was told to buy hours as if next month would help.
+   */
+  get isTrialRun(): boolean {
+    return this.allowance.period === "trial";
+  }
+
   /** Hours left, floored at zero, for the refusal message. */
   remainingHours(): number {
     return Math.max(0, (this.allowanceSeconds - this.usedSeconds) / 3600);

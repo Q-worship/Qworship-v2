@@ -44,12 +44,12 @@ interface RealtimeSocketProps {
    */
   onAllowance?: (notice: {
     /**
-     * `blocked` is a refusal to START — nobody is mid-sentence, so it is the
-     * one an interrupting dialog belongs on. `stopped` is a stream already
-     * cut after its grace ran out, which happens DURING a service and must
-     * stay a toast. The server has always sent these as two message types;
-     * they used to be collapsed here, which left the client unable to tell a
-     * church turned away at the door from one cut off mid-sermon.
+     * `blocked` is a refusal to START — nobody is mid-sentence. `stopped` is
+     * a stream already cut after its grace ran out, DURING a service. Both
+     * open the same dialog now, but they are not the same sentence, and the
+     * server has always sent them as two message types; they used to be
+     * collapsed here, which left the client unable to tell a church turned
+     * away at the door from one cut off mid-sermon.
      */
     level: "warning" | "grace" | "stopped" | "blocked";
     message: string;

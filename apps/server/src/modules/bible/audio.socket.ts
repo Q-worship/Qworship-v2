@@ -422,6 +422,7 @@ export function setupAudioSocket(server: Server) {
         if (verdict.state === "warn") {
           ws.send(JSON.stringify({
             type: "allowance_warning",
+            trialRun: guard?.isTrialRun ?? false,
             remainingHours: Number(verdict.remainingHours.toFixed(2)),
             message: `${guard?.churchName ?? "This church"} has ${verdict.remainingHours.toFixed(1)} hours left this month.`,
           }));
@@ -433,8 +434,13 @@ export function setupAudioSocket(server: Server) {
         if (verdict.state === "grace") {
           ws.send(JSON.stringify({
             type: "allowance_exhausted",
+            trialRun: guard?.isTrialRun ?? false,
             graceMinutes: verdict.graceMinutes,
-            message: `This month's hands-free Bible hours are used up. The service keeps running for ${verdict.graceMinutes} more minutes — buy more hours to continue after that.`,
+            // A trial's hours are one budget for the whole run, so "this
+            // month's" would be wrong for it in both words and meaning.
+            message: guard?.isTrialRun
+              ? `Your trial's hands-free Bible hours are used up. The service keeps running for ${verdict.graceMinutes} more minutes — upgrade or buy more hours to continue after that.`
+              : `This month's hands-free Bible hours are used up. The service keeps running for ${verdict.graceMinutes} more minutes — buy more hours to continue after that.`,
           }));
           // The Emergency Sunday Buffer: the grace window is what keeps the
           // service on air, and this puts a top-up in the owner's hand while
@@ -445,7 +451,10 @@ export function setupAudioSocket(server: Server) {
         // state === "stop"
         ws.send(JSON.stringify({
           type: "allowance_stopped",
-          message: "This month's hands-free Bible hours, and the grace period, are used up. Buy more hours to start again.",
+          trialRun: guard?.isTrialRun ?? false,
+          message: guard?.isTrialRun
+            ? "Your trial's hands-free Bible hours, and the grace period, are used up. Upgrade or buy more hours to start again."
+            : "This month's hands-free Bible hours, and the grace period, are used up. Buy more hours to start again.",
         }));
       } catch {
         // The socket is going away anyway; a failed notice must not throw here.
@@ -498,7 +507,9 @@ export function setupAudioSocket(server: Server) {
                   // hours do not refill with the month, so the dialog must
                   // not offer that as a way out.
                   trialRun: allowance.period === "trial",
-                  message: `${allowance.churchName} has used all ${allowance.allowanceHours} hands-free Bible hours${allowance.period === "trial" ? " included with the trial" : " for this month"}. Buy more hours to start again.`,
+                  message: allowance.period === "trial"
+                    ? `${allowance.churchName} has used all ${allowance.allowanceHours} hands-free Bible hours included with the trial. Upgrade or buy more hours to start again.`
+                    : `${allowance.churchName} has used all ${allowance.allowanceHours} hands-free Bible hours for this month. Buy more hours to start again.`,
                 }));
               } catch {}
               // Not awaited: the socket owes this church a reason and a

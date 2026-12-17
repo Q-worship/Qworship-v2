@@ -45,7 +45,7 @@ export const useHandsfreeBible = ({
   const { toast } = useToast();
   // Both mounted at the app root, so the Live Console and the dashboard
   // widget share one dialog rather than each growing their own.
-  const { openListenBlocked } = useUpgradePrompt();
+  const { openHoursNotice } = useUpgradePrompt();
   const { trialExpired } = useCapabilities();
   const setHfbConnectionStatus = useHFBStore(
     (state) => state.setHfbConnectionStatus,
@@ -1368,9 +1368,8 @@ export const useHandsfreeBible = ({
      *
      * Deliberately loud: a church that loses hands-free Bible mid-service must
      * find out from the product, not from noticing the verses stopped moving.
-     * The warning and grace notices stay on screen longer than a normal toast
-     * because whoever needs to act on them is running a service, not watching
-     * the corner of a screen.
+     * Every one of them opens a dialog, because whoever needs to act on it is
+     * running a service and will not be watching the corner of a screen.
      */
     onAllowance: (notice) => {
       if (notice.level === "stopped" || notice.level === "blocked") {
@@ -1394,38 +1393,36 @@ export const useHandsfreeBible = ({
       }
 
       /*
-        A refusal to START gets the dialog; anything mid-service gets a toast.
+        All four get the dialog, mid-service included.
 
-        The difference is who is standing where. `blocked` means the stream
-        never opened — nobody is mid-sentence, and the person is looking
-        straight at a button that did nothing, which a corner toast answers
-        far too quietly. `stopped` means a running service was just cut after
-        its grace, and putting a dialog over the screen at that moment would
-        be worse than the problem it explains.
+        These used to split: a refusal to START opened a dialog, and anything
+        reaching a church mid-service stayed a toast on the grounds that a
+        dialog over a live screen is worse than the problem it describes. The
+        design decided the other way and the asymmetry is why — a dismissed
+        dialog costs a click, a toast nobody read costs the stream in the
+        middle of a sermon. Nothing here stops anything: the stream keeps
+        running behind it and the grace window keeps counting, so the cost of
+        being wrong is only the click.
       */
-      if (notice.level === "blocked") {
-        openListenBlocked({
-          kind: "hours",
+      if (notice.level === "warning") {
+        openHoursNotice({
+          kind: "low",
           message: notice.message,
-          allowanceHours: notice.allowanceHours,
-          // Undefined when the server did not say, and the modal then keeps
-          // quiet about refilling rather than guessing which way it goes.
-          trialRun: notice.trialRun,
+          remainingHours: notice.remainingHours,
         });
         return;
       }
 
-      toast({
-        title:
-          notice.level === "warning"
-            ? "Hands-free Bible hours running low"
-            : notice.level === "grace"
-              ? "Hours used up — grace period"
-              : "Hands-free Bible stopped",
-        description: notice.message,
-        variant: notice.level === "warning" ? "default" : "destructive",
-        duration: notice.level === "warning" ? 10000 : 20000,
-      });
+      if (notice.level === "grace") {
+        openHoursNotice({ kind: "grace", message: notice.message, trialRun: notice.trialRun });
+        return;
+      }
+
+      // `blocked` and `stopped` share a card. They are not the same event —
+      // turned away at the door, against cut off after the grace ran out —
+      // but the design draws one "you have used up all your hours", and the
+      // server's own sentence is what differs between them.
+      openHoursNotice({ kind: "spent", message: notice.message, trialRun: notice.trialRun });
     },
   });
 
@@ -1679,7 +1676,7 @@ export const useHandsfreeBible = ({
         that as expired is the exact mistake this product has made before.
       */
       if (trialExpired) {
-        openListenBlocked({ kind: "trialEnded" });
+        openHoursNotice({ kind: "trialEnded" });
         return;
       }
 
