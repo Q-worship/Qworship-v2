@@ -1,6 +1,6 @@
 import {
   FEATURE_IDS, FREE_HOURS, FREE_SONG_LIMIT, TRIAL_DAYS, TRIAL_HOURS,
-  FEATURES, bibleVersionNeedsPlan, featureMapFor, featuresFor, hasFeature,
+  FEATURES, PLANS, bibleVersionNeedsPlan, featureMapFor, featuresFor, hasFeature,
 } from '@qworship/shared';
 import { capabilitiesForAccount } from '../src/modules/billing/capability.service.js';
 import { noticesSettledBy, trialGrantFor, trialNoticeDue } from '../src/modules/billing/trial.service.js';
@@ -195,6 +195,16 @@ check(
   'multi-window projection is not a gated capability either',
   !FEATURE_IDS.includes('projection.multiWindow' as never),
   'the desktop console opens its own windows',
+);
+check(
+  'the lower third builder is not a gated capability',
+  !FEATURE_IDS.includes('lowerThird.builder' as never),
+  'moved to free deliberately — enforceable, but a line we chose not to draw',
+);
+check(
+  'so a free church keeps its lower thirds',
+  PLANS.free.features.some((f) => /lower third/i.test(f)),
+  'the free plan card must say so, or the change is invisible to anybody buying',
 );
 check(
   'every gated capability the server can actually refuse is enforceable',

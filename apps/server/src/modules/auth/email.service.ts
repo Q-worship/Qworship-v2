@@ -84,8 +84,8 @@ export async function sendTrialEndingEmail(
     `they are, and your church carries on free with the KJV hands-free Bible.
 
 ` +
-    `Upgrading keeps the rest: every Bible version, lower thirds, sermons, PowerPoint ` +
-    `import, the cloud collections and more hours each month.
+    `Upgrading keeps the rest: every Bible version, sermons, the cloud collections and ` +
+    `more hours each month.
 
 ` +
     `Choose a plan: ${upgradeUrl}
@@ -102,7 +102,7 @@ export async function sendTrialEndingEmail(
       <h2 style="margin:0 0 16px">Your free trial ends ${escapeHtml(when)}</h2>
       <p>Hello ${escapeHtml(firstName || 'there')},</p>
       <p><strong>Nothing disappears when it does.</strong> Your projects, songs and media stay exactly where they are, and your church carries on free with the KJV hands-free Bible.</p>
-      <p>Upgrading keeps the rest: every Bible version, lower thirds, sermons, PowerPoint import, the cloud collections and more hours each month.</p>
+      <p>Upgrading keeps the rest: every Bible version, sermons, the cloud collections and more hours each month.</p>
       <p style="margin:24px 0"><a href="${escapeHtml(upgradeUrl)}" style="display:inline-block;padding:12px 20px;background:#6d28d9;color:#fff;text-decoration:none;border-radius:8px">Choose a plan</a></p>
       <p style="color:#6b7280;font-size:13px">If you would rather stay on the free plan, you need do nothing at all.</p>
     </div>`,

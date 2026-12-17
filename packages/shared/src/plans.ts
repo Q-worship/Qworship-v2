@@ -128,8 +128,8 @@ export const TRIAL_DAYS = 30;
  * NOT per month: a trial is thirty days long, and this is the total for it.
  *
  * Two, the same as free, which looks odd until you see what it is for. The
- * trial does not sell HOURS, it sells FEATURES — every Bible version, lower
- * thirds, sermons, the cloud collections — and those cost us nothing to
+ * trial does not sell HOURS, it sells FEATURES — every Bible version,
+ * sermons, the cloud collections — and those cost us nothing to
  * hand out. Transcription is the one thing that bills a provider by the
  * minute, so it is the one thing the trial is tight with. Giving thirty
  * trial hours would spend ~$13.80 of Deepgram on an account that may never
@@ -147,8 +147,7 @@ export const TRIAL_HOURS = 2;
  * Whether spending the trial's hours also ends its feature access.
  *
  * It does not. Running out of hours silences hands-free Bible and nothing
- * else; the versions, the lower thirds and the sermons stay until the thirty
- * days are up.
+ * else; the versions and the sermons stay until the thirty days are up.
  *
  * Taking everything away at the moment somebody hits a limit is the surest
  * way to lose them: they are at their most engaged and would be met with an
@@ -314,6 +313,7 @@ export const PLANS: Record<PlanId, Plan> = {
       `Song book and song builder — up to ${FREE_SONG_LIMIT} songs`,
       "Media assets — limited to My Media",
       "Live projection",
+      "Lower third builder & pre-built templates",
       "Slide canvas builder — text, shapes, images, layers, QR codes",
       "PowerPoint import & back-up",
     ],
@@ -335,7 +335,6 @@ export const PLANS: Record<PlanId, Plan> = {
       "Add multiple branches or campuses",
       `${STANDARD_STORAGE_GB} GB of storage for every branch`,
       "Q-worship sermons",
-      "Lower third builder & pre-built templates",
       "Advanced cloud media collections",
       "Usage visibility for every branch",
       "Priority support",

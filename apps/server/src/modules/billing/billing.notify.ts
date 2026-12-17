@@ -56,7 +56,7 @@ async function recipient(account: IAccount, kind: NoticeKind) {
  * thirty times twenty-four hours after sign-up, to the minute, which can land
  * mid-service on a Sunday morning — so the point of these is that nobody is
  * ever surprised by it. A church that knows buys on Friday; a church that
- * does not discovers it when the lower thirds stop working.
+ * does not discovers it when the other Bible versions stop working.
  *
  * Note what this does NOT say: it never threatens. Nothing is deleted when a
  * trial ends, the free plan carries on working, and saying otherwise to sell
@@ -83,8 +83,8 @@ export async function notifyTrialEnding(
           : `Your free trial ends ${when}`,
       message:
         `Your trial of the full product ends ${when}. Upgrade to keep every Bible version, ` +
-        `lower thirds, sermons and the cloud collections — or carry on free, which keeps your ` +
-        `work and your KJV hands-free Bible.`,
+        `sermons and the cloud collections — or carry on free, which keeps your work, your ` +
+        `lower thirds and your KJV hands-free Bible.`,
       icon: "Clock",
       actionUrl: "/dashboard-subscription/plans",
     });

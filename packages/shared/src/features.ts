@@ -28,6 +28,14 @@ import type { PlanId } from "./plans.js";
  * they experience "I can't put a name on the screen". Fine-grained ids would
  * also make the plan cards and the lock badges disagree with each other.
  *
+ * NOT HERE, AND DELIBERATELY, FOR A DIFFERENT REASON: the lower third
+ * builder, templates and all. It IS enforceable — every route under
+ * `/lower-third` is ours to refuse — so this one is not a line we cannot
+ * hold, it is a line we chose not to draw. Putting a speaker's name on the
+ * screen is table stakes for a church that streams at all, and a free church
+ * that cannot do it is not running a smaller version of Sunday, it is
+ * running Sunday with an unlabelled pulpit. Free keeps it in full.
+ *
  * NOT HERE, AND DELIBERATELY: the slide canvas, PowerPoint import, and
  * multi-window projection. All three happen outside the server's reach — the
  * canvas saves slides as JSON, `lib/pptxParser.ts` reads a .pptx without the
@@ -50,7 +58,6 @@ import type { PlanId } from "./plans.js";
 export type FeatureId =
   | "bible.allVersions"
   | "sermons"
-  | "lowerThird.builder"
   | "media.cloudCollections"
   | "songs.full"
   | "branches"
@@ -91,12 +98,6 @@ export const FEATURES: Record<FeatureId, Feature> = {
     id: "sermons",
     label: "Q-worship sermons",
     blurb: "Sermon tools come with Standard.",
-    enforceable: true,
-  },
-  "lowerThird.builder": {
-    id: "lowerThird.builder",
-    label: "Lower third builder",
-    blurb: "Build your own lower thirds, or start from a template, on Standard.",
     enforceable: true,
   },
   "media.cloudCollections": {
