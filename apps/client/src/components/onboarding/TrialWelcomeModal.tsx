@@ -1,12 +1,23 @@
+import { PLANS, TRIAL_DAYS, TRIAL_HOURS } from '@qworship/shared'
+
+/**
+ * What the trial actually includes, read from the catalog.
+ *
+ * It used to be a hand-written list, and every line of it had drifted:
+ * "Cloud Pro", "6+ Bibles", a five-branch discount that does not exist, and
+ * two things (the slide canvas, PowerPoint) that free has in full. A trial
+ * is Standard for thirty days, so Standard's own card is the only honest
+ * source — and it stays honest when the catalog changes, which is the whole
+ * reason prices and allowances live in one file.
+ *
+ * The hours line is prepended rather than taken from the card, because the
+ * trial's two hours are NOT Standard's thirty: they are one budget for the
+ * whole run. That is the single most surprising thing about the trial and
+ * the thing a church most needs to hear before it starts.
+ */
 const trialFeatures = [
-  'Online Voice Bible Search (6+ Bibles)',
-  'On-screen Bible - 5+ Bibles',
-  'Rich Slide Canvas - text, elements, images, QR codes, layers',
-  'Lower Third Builder & Pre-built templates',
-  'Advanced media tagging & collections',
-  'Multi - Branch Discount - Up to 5 branches',
-  'Power Point Export & Back-up',
-  'Priority Email Support',
+  `${TRIAL_HOURS} hrs of hands-free Scripture & transcription for the whole trial`,
+  ...PLANS.standard.features.filter((feature) => !/hrs\/month/.test(feature)),
 ] as const
 
 const iconProps = {
@@ -70,12 +81,12 @@ export function TrialWelcomeModal({ onStartTrial }: TrialWelcomeModalProps) {
         <h1 className="trial-welcome__title">
           Welcome to Your{' '}
           <span className="trial-welcome__title-accent">
-            Q-worship Cloud Pro 30 days Free Trial
+            Q-worship Standard, free for {TRIAL_DAYS} days
           </span>
         </h1>
         <p className="trial-welcome__subtitle">
-          Your free trial begins now and runs for a period of 30 days. Enjoy all
-          the perks of Pro on us
+          Your free trial begins now and runs for a period of {TRIAL_DAYS} days.
+          Every part of the Standard plan is open while it does.
         </p>
         <p className="trial-welcome__section-label">
           What&apos;s included in your free trial
@@ -101,7 +112,7 @@ export function TrialWelcomeModal({ onStartTrial }: TrialWelcomeModalProps) {
             ))}
           </ul>
           <p className="trial-welcome__footnote">
-            ... And Everything in Pro, plus more
+            ... and everything on the free plan, which you keep afterwards.
           </p>
         </section>
 
@@ -117,8 +128,8 @@ export function TrialWelcomeModal({ onStartTrial }: TrialWelcomeModalProps) {
             </div>
             <p className="trial-welcome__card-body">
               Your trial starts today and runs for{' '}
-              <strong className="trial-welcome__emphasis">30 full days</strong>.
-              You&apos;ll receive email reminders as your trial approaches its end.
+              <strong className="trial-welcome__emphasis">{TRIAL_DAYS} full days</strong>.
+              We&apos;ll remind you in the app as it nears its end.
             </p>
           </section>
 
@@ -132,9 +143,10 @@ export function TrialWelcomeModal({ onStartTrial }: TrialWelcomeModalProps) {
               </h2>
             </div>
             <p className="trial-welcome__card-body">
-              Near the end of your trial, you&apos;ll be prompted to choose a paid
-              plan to continue using Q-worship. If no plan is selected, your
-              account will be safely locked with all data preserved for 90 days.
+              Nothing is locked and nothing is deleted. If you choose no plan,
+              your church simply carries on free — songs, media, slides and
+              orders of service exactly as you left them, with the KJV
+              hands-free Bible and {PLANS.free.includedHours} hours a month.
             </p>
           </section>
         </div>
@@ -149,9 +161,11 @@ export function TrialWelcomeModal({ onStartTrial }: TrialWelcomeModalProps) {
             </h2>
           </div>
           <p className="trial-welcome__card-body">
-            No payment information is required during your trial. You can explore
-            all features risk-free and decide if Q-worship is right for your
-            ministry.
+            No card is asked for, now or at the end. The one thing to watch is
+            time: the {TRIAL_HOURS} hands-free hours are one allowance for the
+            whole {TRIAL_DAYS} days, not {TRIAL_HOURS} a month. Spending them
+            quiets hands-free Bible alone — every other feature stays open
+            until day {TRIAL_DAYS}.
           </p>
         </section>
       </div>
