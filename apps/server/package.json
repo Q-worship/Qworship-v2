@@ -4,6 +4,9 @@
   "type": "module",
   "scripts": {
     "dev": "nodemon --watch src --ext ts --exec tsx src/index.ts",
+    "dev:staging": "sh -c 'set -a; . ./.env.staging; set +a; exec nodemon --watch src --ext ts --exec tsx src/index.ts'",
+    "seed:staging": "sh -c 'set -a; . ./.env.staging; set +a; exec tsx tests/seed-demo-network.ts'",
+    "whichdb": "sh -c '[ \"$1\" = staging ] && { set -a; . ./.env.staging; set +a; }; exec tsx src/scripts/which-db.ts' --",
     "build": "tsc && mkdir -p dist/modules/bible/data && cp -r src/modules/bible/data/. dist/modules/bible/data/",
     "seed:admin": "tsx src/scripts/seed-admin.ts",
     "migrate:auth-onboarding": "tsx src/scripts/migrate-auth-onboarding.ts",
