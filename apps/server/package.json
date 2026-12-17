@@ -19,6 +19,7 @@
     "seed:demo": "tsx tests/seed-demo-network.ts",
     "import:bible-export": "tsx src/scripts/import-wide-bible-export.ts",
     "audit:bible": "tsx src/scripts/audit-bible-database.ts",
+    "audit:prebilling-hours": "tsx src/scripts/audit-prebilling-hours.ts",
     "check:brevo": "tsx src/scripts/check-brevo-smtp.ts",
     "test:hfb": "tsx src/modules/bible/test-fast-parser.ts",
     "test:capabilities": "tsx tests/capabilities.test.ts",
