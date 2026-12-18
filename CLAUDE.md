@@ -267,6 +267,41 @@ with a paywall. The trial-ended screen with a genuinely lapsed trial was NOT
 exercised — nothing was in that state, and putting something there means a
 production write.
 
+## Sermon transcripts: stored, attributed, and kept 90 days
+
+Recorded here because it moved a plan boundary and added a deletion.
+
+**Capture was never the gap.** `SermonRecorder` has persisted the hands-free
+Bible transcript to `SermonTranscript` since 2026-10-17, for every
+authenticated socket, with `SERMON_CAPTURE=off` the only switch — set nowhere.
+A design note recorded the opposite ("no transcript text is persisted
+anywhere") after checking four places and missing this one; see
+`docs/CONTEXTUAL_SCRIPTURE_SUGGESTIONS.md`.
+
+- **`sermons` now means MANUSCRIPTS, not the module.** It gated everything,
+  which meant a free church's sermons were stored where that church could not
+  read, export or delete them. A plan may withhold a feature; it may not hold
+  somebody's words out of their reach. So list/read/retitle/delete of a
+  church's OWN transcripts is open to every plan, and the gate covers
+  generation, drafts, the template and pasting in outside transcripts — the
+  parts that cost money per sermon. The client gates control by control; the
+  Sermons menu entry no longer refuses anybody.
+- **`retainUntil` + a TTL index delete a sermon 90 days after it ends.**
+  Stamped on end and at creation, so a recording nobody closes still expires.
+  **There is no exception for an approved manuscript**, which was a deliberate
+  choice over keeping manuscripted sermons forever; the client shows the date
+  so nobody learns it by finding a sermon missing. A row with no `retainUntil`
+  is never touched, which is what leaves pre-backfill rows alone.
+- **`organizationId` is resolved from the same call the meter uses**, so a
+  sermon and the hours it consumed are attributed to the same church or to
+  neither. The recorder exists before the church is known, so
+  `setOrganization` also claims an already-created or resumed session.
+- **`pnpm backfill:sermon-retention` is written and NOT applied.** Stamping an
+  existing row is a deletion — the TTL monitor acts within a minute — so it
+  holds anything already past due for `--grace-days` (30) and reports how many
+  approved manuscripts are in that set. `pnpm audit:sermons` is the read-only
+  view; it prints counts and dates only, never a line of anybody's sermon.
+
 ## Open work
 
 Roughly in the order worth doing. None is release-blocking; the two that were
