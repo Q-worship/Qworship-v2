@@ -19,8 +19,14 @@ dotenv.config();
  * sermon that ended more than ninety days ago is gone almost immediately
  * after it is stamped — including one whose manuscript a pastor approved.
  * That is why nothing is stamped sooner than `--grace-days` from the run (30
- * by default): a church that is about to lose a sermon gets a month to
- * export it, and the dry run says how many that is.
+ * by default): a church about to lose a sermon gets a month to export it.
+ *
+ * The dry run separates the two, because they are different decisions:
+ * "deleted immediately" is already past its ninety days and only the grace
+ * window is holding it, while "expiring within the grace" is simply due soon
+ * and is being rounded out to the floor. A run where the first is zero takes
+ * nothing away from anybody on the day it is applied — which is an argument
+ * for applying it EARLY, since the figure only grows.
  *
  * ATTRIBUTION IS NOT GUESSED. A sermon's church is set only when the
  * recording's user leads to exactly ONE church — a single owned church, or
@@ -84,9 +90,15 @@ async function run() {
 
   let stamped = 0;
   let attributed = 0;
-  let heldByGrace = 0;
   let ambiguous = 0;
+  /** Natural expiry is already behind us: stamping deletes these at once. */
+  let immediate = 0;
+  /** Natural expiry falls inside the grace window, so it is pushed to `floor`. */
+  let heldByGrace = 0;
+  /** Of the two above together, how many carry a manuscript a pastor approved. */
   let approvedAffected = 0;
+  /** The soonest anything is actually deleted, so the date can be printed. */
+  let earliest: Date | null = null;
 
   for (const row of rows) {
     const update: Record<string, unknown> = {};
@@ -95,10 +107,12 @@ async function run() {
       const from = row.endedAt ?? row.createdAt ?? new Date();
       const natural = new Date(new Date(from).getTime() + RETENTION_DAYS * DAY);
       const retainUntil = natural < floor ? floor : natural;
+      if (natural.getTime() < now) immediate += 1;
       if (natural < floor) {
         heldByGrace += 1;
         if (row.approvedAt) approvedAffected += 1;
       }
+      if (!earliest || retainUntil < earliest) earliest = retainUntil;
       update.retainUntil = retainUntil;
       stamped += 1;
     }
@@ -119,8 +133,18 @@ async function run() {
   }
 
   console.log(`  stamped with an expiry        ${stamped}`);
-  console.log(`    of those, already past due  ${heldByGrace} — held to ${floor.toISOString().slice(0, 10)} by the grace window`);
-  console.log(`    of those, approved          ${approvedAffected}${approvedAffected ? "   <-- a pastor loses an approved manuscript on that date" : ""}`);
+  console.log(
+    `    deleted immediately         ${immediate}` +
+      (immediate
+        ? "   <-- PAST ITS 90 DAYS ALREADY; the grace window is the only thing holding it"
+        : "   (nothing is older than the retention period yet)"),
+  );
+  console.log(
+    `    expiring within the grace   ${heldByGrace}` +
+      (heldByGrace ? ` — natural expiry pushed out to ${floor.toISOString().slice(0, 10)}` : ""),
+  );
+  console.log(`    of those, approved          ${approvedAffected}${approvedAffected ? "   <-- an approved manuscript is deleted on that date" : ""}`);
+  if (earliest) console.log(`    first deletion              ${(earliest as Date).toISOString().slice(0, 10)}`);
   console.log(`  given a church                ${attributed}`);
   console.log(`  left unattributed             ${ambiguous} — the user leads to no single church`);
   console.log(
