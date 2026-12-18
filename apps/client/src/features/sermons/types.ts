@@ -46,6 +46,8 @@ export interface SermonSummary {
   wordCount: number;
   manuscriptStatus: ManuscriptStatus;
   approvedAt?: string;
+  /** When this sermon is deleted. Absent on rows written before retention. */
+  retainUntil?: string;
   createdAt?: string;
   updatedAt: string;
 }

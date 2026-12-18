@@ -54,6 +54,15 @@ import type { PlanId } from "./plans.js";
  * `support.priority` is the one deliberate exception, and is not really the
  * same thing: it is a promise about PEOPLE answering faster, not a software
  * capability, so there is no button to lock and nothing to circumvent.
+ *
+ * NARROWED, AND DELIBERATELY: `sermons` once covered the whole sermons module,
+ * transcripts included. But hands-free Bible records a transcript for every
+ * church, free and trial alike — so that gate meant a free church's sermons
+ * were stored where that church could not read, export or delete them. A plan
+ * may withhold a feature; it may not hold somebody's words out of their reach.
+ * So `sermons` now means the MANUSCRIPT tooling — the generation that costs us
+ * money per sermon, its drafts and its template — and a church's own
+ * transcripts are free, which is to say simply not gated.
  */
 export type FeatureId =
   | "bible.allVersions"
@@ -96,8 +105,8 @@ export const FEATURES: Record<FeatureId, Feature> = {
   },
   sermons: {
     id: "sermons",
-    label: "Q-worship sermons",
-    blurb: "Sermon tools come with Standard.",
+    label: "Sermon manuscripts",
+    blurb: "Turn a recorded sermon into a manuscript, on Standard.",
     enforceable: true,
   },
   "media.cloudCollections": {

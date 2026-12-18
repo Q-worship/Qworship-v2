@@ -1,6 +1,14 @@
 import { Request, Response } from "express";
 import { isValidObjectId, Types } from "mongoose";
-import { SermonTranscript, ISermonTranscript, Manuscript, ManuscriptProvider, ManuscriptStyle } from "./sermon.model.js";
+import {
+  SermonTranscript,
+  ISermonTranscript,
+  Manuscript,
+  ManuscriptProvider,
+  ManuscriptStyle,
+  RETENTION_DAYS,
+  retentionFrom,
+} from "./sermon.model.js";
 import { ManuscriptTemplate } from "./manuscript-template.model.js";
 import { generateManuscript } from "./manuscript.service.js";
 import { countWords } from "./sermon.recorder.js";
@@ -32,10 +40,13 @@ export const listSermons = async (req: Request, res: Response) => {
   try {
     const rows = await SermonTranscript.find({ userId: userIdOf(req) })
       .sort({ serviceDate: -1, createdAt: -1 })
-      .select("title preacher serviceDate source status wordCount manuscriptStatus manuscript.title approvedAt createdAt updatedAt endedAt")
+      .select("title preacher serviceDate source status wordCount manuscriptStatus manuscript.title approvedAt retainUntil createdAt updatedAt endedAt")
       .lean();
     res.json({
       ok: true,
+      // The client shows when each sermon is deleted, so retention is never
+      // discovered by finding one missing.
+      retentionDays: RETENTION_DAYS,
       sermons: rows.map(({ manuscript, ...rest }) => ({
         ...rest,
         id: rest._id,
@@ -53,7 +64,11 @@ export const getSermon = async (req: Request, res: Response) => {
     const sermon = await findOwned(req, res);
     if (!sermon) return;
     const obj = sermon.toObject();
-    res.json({ ok: true, sermon: { ...obj, id: obj._id, transcript: transcriptText(sermon) } });
+    res.json({
+      ok: true,
+      retentionDays: RETENTION_DAYS,
+      sermon: { ...obj, id: obj._id, transcript: transcriptText(sermon) },
+    });
   } catch (err: any) {
     console.error("[Sermons] get error:", err.message);
     res.status(500).json({ error: "Failed to load sermon" });
@@ -71,11 +86,17 @@ export const createSermon = async (req: Request, res: Response) => {
     if (wordCount > MAX_UPLOAD_WORDS) {
       return res.status(400).json({ error: `Transcript is too long (max ${MAX_UPLOAD_WORDS} words)` });
     }
+    // An upload carries no church: there is no session to resolve one from,
+    // and guessing from the uploader's memberships would attribute a sermon to
+    // a church that may not have preached it. Live capture is where
+    // attribution comes from.
+    const endedAt = new Date();
     const sermon = await SermonTranscript.create({
       userId: userIdOf(req),
       source: "upload",
       status: "ended",
-      endedAt: new Date(),
+      endedAt,
+      retainUntil: retentionFrom(endedAt),
       title,
       preacher,
       serviceDate: serviceDate ? new Date(serviceDate) : new Date(),

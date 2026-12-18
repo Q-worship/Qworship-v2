@@ -20,6 +20,8 @@ import {
   Palette,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useFeature } from "@/hooks/useCapabilities";
+import { useUpgradePrompt } from "@/components/upgrade/UpgradeContext";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   createSermon,
@@ -162,7 +164,11 @@ function NewSermonDialog({ open, onOpenChange, onCreated }: { open: boolean; onO
 function SermonDetailPanel({ id, onDeleted }: { id: string; onDeleted: () => void }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<Tab>("manuscript");
+  // Manuscripts are Standard; the transcript is not. A free church opening a
+  // sermon should land on the thing it has, not on an empty manuscript pane.
+  const { allowed: canManuscript } = useFeature("sermons");
+  const { openFeatureNotice } = useUpgradePrompt();
+  const [tab, setTab] = useState<Tab>(canManuscript ? "manuscript" : "transcript");
   const [provider, setProvider] = useState<ManuscriptProvider>("openai");
   const [style, setStyle] = useState<ManuscriptStyle>("readable");
   const [working, setWorking] = useState<Manuscript | null>(null);
@@ -331,7 +337,14 @@ function SermonDetailPanel({ id, onDeleted }: { id: string; onDeleted: () => voi
             <option value="readable">Readable (removes crowd prompts)</option>
             <option value="verbatim">Close to spoken</option>
           </select>
-          <button className={btnPrimary} disabled={generating || generate.isPending} onClick={() => generate.mutate()}>
+          {/* Pressable on every plan, and it answers. A disabled control in
+              front of a volunteer just looks broken; this one says what
+              Standard includes. The server gates the route regardless. */}
+          <button
+            className={btnPrimary}
+            disabled={generating || generate.isPending}
+            onClick={() => (canManuscript ? generate.mutate() : openFeatureNotice("sermons"))}
+          >
             {generating || generate.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
             {generating ? "Generating…" : "Generate"}
           </button>
@@ -340,6 +353,11 @@ function SermonDetailPanel({ id, onDeleted }: { id: string; onDeleted: () => voi
             <span className="text-xs text-red-300">Last attempt failed: {sermon.manuscriptError}</span>
           )}
         </div>
+        {sermon.retainUntil && (
+          <p className="mt-2 text-xs text-gray-500">
+            Kept until {formatDate(sermon.retainUntil)}, then deleted.
+          </p>
+        )}
       </div>
 
       {/* Tabs */}
@@ -513,6 +531,8 @@ export default function SermonsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const queryClient = useQueryClient();
+  const { allowed: canManuscript } = useFeature("sermons");
+  const { openFeatureNotice } = useUpgradePrompt();
 
   const { data: sermons = [], isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: sermonKeys.all,
@@ -534,7 +554,12 @@ export default function SermonsPage() {
             </button>
             <h1 className="font-semibold">Sermons</h1>
           </div>
-          <button className={btnGhost} onClick={() => setNewOpen(true)}>
+          {/* Pasting in a transcript recorded elsewhere exists to feed the
+              manuscript generator, so it follows the same gate. */}
+          <button
+            className={btnGhost}
+            onClick={() => (canManuscript ? setNewOpen(true) : openFeatureNotice("sermons"))}
+          >
             <Plus className="h-4 w-4" /> Add
           </button>
         </div>

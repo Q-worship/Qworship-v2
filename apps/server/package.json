@@ -33,7 +33,9 @@
     "backfill:church-accounts": "tsx src/scripts/backfill-church-accounts.ts",
     "audit:duplicate-churches": "tsx src/scripts/audit-duplicate-churches.ts",
     "cleanup:duplicate-churches": "tsx src/scripts/cleanup-duplicate-churches.ts",
-    "place:paying-owners": "tsx src/scripts/place-paying-owners.ts"
+    "place:paying-owners": "tsx src/scripts/place-paying-owners.ts",
+    "audit:sermons": "tsx src/scripts/audit-sermons.ts",
+    "backfill:sermon-retention": "tsx src/scripts/backfill-sermon-retention.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1020.0",

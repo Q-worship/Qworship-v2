@@ -529,6 +529,12 @@ export function setupAudioSocket(server: Server) {
           }
         }
 
+        // The sermon recorder was built before the church was known — it has
+        // to exist from the first utterance — so it is told here. Same
+        // resolution as the meter uses, so a sermon and the hours it consumed
+        // are attributed to the same church or to neither.
+        sermonRecorder?.setOrganization(organizationId ? String(organizationId) : null);
+
         const recorder = new UsageRecorder(String(userId), organizationId);
         await recorder.start();
         // After the session row exists, so this one is counted too.

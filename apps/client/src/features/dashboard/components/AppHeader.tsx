@@ -14,8 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import qworshipLogo from "@assets/Group 1_1754122708985.png";
 import { AccountMenu } from "@/features/dashboard/components/AccountMenu";
-import { useCapabilities } from "@/hooks/useCapabilities";
-import { useUpgradePrompt } from "@/components/upgrade/UpgradeContext";
 
 export interface AppHeaderProps {
   isBuildMode: boolean;
@@ -171,10 +169,6 @@ export function AppHeader({
   setIsNotificationsModalOpen,
   handleLogout,
 }: AppHeaderProps) {
-  // Sermons are the one menu entry a plan can withhold.
-  const { can } = useCapabilities();
-  const { openFeatureNotice } = useUpgradePrompt();
-  const canUseSermons = can("sermons");
 
   return (
     <div
@@ -235,15 +229,12 @@ export function AppHeader({
             <div key={item.name} className="relative">
               <button
                 onClick={() => {
-                  // Sermons are Standard. Gated here as well as on the
-                  // server, because being sent to a page that then refuses
-                  // every request is a worse way to learn it than a menu
-                  // item that answers when pressed.
-                  if (item.name === "Sermons" && !canUseSermons) {
-                    openFeatureNotice("sermons");
-                    setActiveDropdown(null);
-                    return;
-                  }
+                  // Sermons is NOT gated here any more, deliberately. Every
+                  // church's own transcripts are free — hands-free Bible
+                  // records them whatever the plan — so refusing the menu
+                  // item would be refusing somebody their own sermons. What
+                  // Standard buys is the manuscript tooling, and the page
+                  // gates that control by control.
                   setActiveTab(item.name);
                   if (item.name === "Project") {
                     setActiveDropdown(
@@ -283,15 +274,10 @@ export function AppHeader({
                   else if (item.name === "Settings")
                     setActiveDropdown("Settings");
                 }}
-                title={item.name === "Sermons" && !canUseSermons
-                  ? "Q-worship sermons come with Standard"
-                  : undefined}
                 className={`text-sm font-medium px-3 py-2 rounded relative ${
-                  item.name === "Sermons" && !canUseSermons
-                    ? "text-gray-500 hover:text-gray-400"
-                    : activeTab === item.name
-                      ? "text-white bg-[#3d2f5f]"
-                      : "text-gray-300 hover:text-white"
+                  activeTab === item.name
+                    ? "text-white bg-[#3d2f5f]"
+                    : "text-gray-300 hover:text-white"
                 }`}>
                 {item.name}
                 {item.notification && (
