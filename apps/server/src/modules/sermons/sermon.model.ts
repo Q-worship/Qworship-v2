@@ -71,8 +71,16 @@ export interface ISermonTranscript extends Document {
   manuscript?: Manuscript;
   activeDraftId?: Types.ObjectId;
   approvedAt?: Date;
-  /** When Mongo deletes this document. See RETENTION_DAYS. */
+  /** When retention acts on this sermon. See RETENTION_DAYS. */
   retainUntil?: Date;
+  /**
+   * When the spoken transcript was removed but the manuscript was kept.
+   *
+   * Set by the retention sweep on a sermon whose manuscript a pastor approved:
+   * `segments` is emptied and everything the pastor made survives. Unset means
+   * the transcript is intact.
+   */
+  redactedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -84,16 +92,22 @@ export interface ISermonTranscript extends Document {
  * sermon Q-worship had ever transcribed was held forever — a permanent archive
  * of what pastors say, which is not a thing to own by accident.
  *
- * NOTE WHAT THIS DELETES. There is no exception for an approved manuscript: a
- * manuscript a pastor edited and approved in March is gone in June along with
- * the transcript it came from. That was chosen over keeping manuscripted
- * sermons indefinitely. If it is ever revisited, the change is to stop
- * stamping `retainUntil` where it is set — `SermonRecorder.end`,
- * `createSermon` and `backfill:sermon-retention` — once `approvedAt` is set,
- * plus an unset on rows already stamped.
+ * An approved manuscript is NOT deleted with it. The two live on one document
+ * — `manuscript` sits beside `segments`, the verbatim speech — so exempting an
+ * approved sermon from deletion would keep that speech forever and reinstate
+ * the archive this exists to prevent. Instead the sweep REDACTS: the spoken
+ * transcript goes, the manuscript, references and metadata stay. A pastor
+ * keeps the thing they wrote and approved; we stop holding what was said. See
+ * `retentionVerdictFor`.
  *
- * The client shows the date, because a pastor should never discover this by
- * finding a sermon missing.
+ * Enforced by `sweepExpiredSermons` on the scheduler, NOT by a TTL index: a
+ * TTL can only delete a whole document, so it cannot redact. The cost of that
+ * is a rule which can be switched off (`DISABLE_SCHEDULER`) where an index
+ * could not, which is why `audit:sermons` reports anything overdue — a sweep
+ * that has stopped should be visible rather than silent.
+ *
+ * The client shows the date, because a pastor should never discover any of
+ * this by finding a sermon missing.
  */
 export const RETENTION_DAYS = 90;
 
@@ -152,6 +166,7 @@ const SermonTranscriptSchema = new Schema<ISermonTranscript>(
     activeDraftId: Schema.Types.ObjectId,
     approvedAt: Date,
     retainUntil: Date,
+    redactedAt: Date,
   },
   { timestamps: true }
 );
@@ -160,10 +175,12 @@ SermonTranscriptSchema.index({ userId: 1, updatedAt: -1 });
 // Per-church reporting, and the only way to find a church's sermons in order
 // to delete them.
 SermonTranscriptSchema.index({ organizationId: 1, serviceDate: -1 });
-// Retention. Mongo deletes a document once `retainUntil` passes; a document
-// with no `retainUntil` is never touched, which is what leaves the rows
-// written before this field alone until the backfill stamps them.
-SermonTranscriptSchema.index({ retainUntil: 1 }, { expireAfterSeconds: 0 });
+// Retention. A plain index, deliberately NOT a TTL: the sweep has to redact
+// an approved sermon rather than delete it, which a TTL cannot do. This is
+// what the sweep's "what is due" query reads. A document with no `retainUntil`
+// is never due, which is what leaves the rows written before this field alone
+// until the backfill stamps them.
+SermonTranscriptSchema.index({ retainUntil: 1 });
 
 export const SermonTranscript = mongoose.model<ISermonTranscript>(
   "SermonTranscript",

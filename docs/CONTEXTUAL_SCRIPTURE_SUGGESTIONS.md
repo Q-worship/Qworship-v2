@@ -21,8 +21,10 @@ an eval corpus and safe to hold. Those landed on 2026-12-18:
 - **Church attribution.** `SermonTranscript.organizationId`, resolved the same
   way the usage meter resolves it, so the corpus can be sliced per church and
   per plan — and so a church's sermons can be found in order to delete them.
-- **Retention.** 90 days from the sermon's end, enforced by a Mongo TTL index,
-  shown in the UI.
+- **Retention.** 90 days from the sermon's end, enforced by an hourly sweep
+  (not a TTL index, which can only delete), shown in the UI. An approved
+  manuscript is redacted rather than deleted — the speech goes, the pastor's
+  work stays.
 - **Access matching capture.** A free church's sermons were being recorded
   where that church could not read, export or delete them. Its own transcripts
   are now free; `sermons` means the manuscript tooling.
@@ -31,8 +33,19 @@ The shape of the engine is agreed: a second engine beside the existing verbatim
 matcher, surfacing in the same Live Console panel as a visually distinct pill,
 built on a hierarchy of biblical themes that narrows as the sermon goes on.
 
-**Next, and now unblocked:** read `pnpm audit:sermons` to see what the corpus
-actually holds, then measure quote mode against it.
+**The corpus, measured on 2026-12-18:** 572 sermons, 137 users, 2,310,747
+words, 201,379 segments, spanning 2026-10-16 to 2026-12-17. 96% from live
+capture. 20 manuscripts generated, 11 approved. Enough to tune the tree
+model's thresholds and, first, to measure quote mode — which is shipped and
+has never been evaluated.
+
+Two things to clean before it is used as an eval set: three sessions still
+marked `recording` that were never closed, and a 51,380-word row — a
+90-minute sermon is roughly 12k words, so the 15-minute resume window has
+probably merged separate services into one document. A merged row is two
+sermons wearing one label.
+
+**Next, and now unblocked:** measure quote mode against the corpus.
 
 ## Quote mode today
 

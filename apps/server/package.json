@@ -16,6 +16,7 @@
     "test:churches": "tsx tests/churches.test.ts",
     "test:storage": "tsx tests/storage-guard.test.ts",
     "test:usage": "tsx tests/usage-series.test.ts",
+    "test:retention": "tsx tests/sermon-retention.test.ts",
     "seed:demo": "tsx tests/seed-demo-network.ts",
     "import:bible-export": "tsx src/scripts/import-wide-bible-export.ts",
     "audit:bible": "tsx src/scripts/audit-bible-database.ts",
@@ -35,7 +36,8 @@
     "cleanup:duplicate-churches": "tsx src/scripts/cleanup-duplicate-churches.ts",
     "place:paying-owners": "tsx src/scripts/place-paying-owners.ts",
     "audit:sermons": "tsx src/scripts/audit-sermons.ts",
-    "backfill:sermon-retention": "tsx src/scripts/backfill-sermon-retention.ts"
+    "backfill:sermon-retention": "tsx src/scripts/backfill-sermon-retention.ts",
+    "fix:sermon-retention-index": "tsx src/scripts/fix-sermon-retention-index.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1020.0",

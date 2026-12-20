@@ -97,6 +97,24 @@ export function startScheduler(): void {
     },
   });
 
+  schedule({
+    name: "sweep-expired-sermons",
+    // Hourly, which is the right resolution for a rule measured in days: a
+    // sermon kept forty minutes past its ninetieth day harms nobody.
+    //
+    // This is the ONLY thing that enforces sermon retention — deliberately a
+    // job rather than a TTL index, because an approved manuscript has to be
+    // redacted rather than deleted and a TTL can only delete. The trade is
+    // that DISABLE_SCHEDULER switches retention off, where an index could not
+    // be switched off; `audit:sermons` reports anything overdue so a sweep
+    // that has stopped is visible.
+    everyMs: HOUR,
+    run: async () => {
+      const { sweepExpiredSermons } = await import("../modules/sermons/retention.service.js");
+      return sweepExpiredSermons();
+    },
+  });
+
   console.log("[Scheduler] Started");
 }
 

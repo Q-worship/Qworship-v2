@@ -353,11 +353,17 @@ function SermonDetailPanel({ id, onDeleted }: { id: string; onDeleted: () => voi
             <span className="text-xs text-red-300">Last attempt failed: {sermon.manuscriptError}</span>
           )}
         </div>
-        {sermon.retainUntil && (
+        {sermon.redactedAt ? (
           <p className="mt-2 text-xs text-gray-500">
-            Kept until {formatDate(sermon.retainUntil)}, then deleted.
+            Transcript removed {formatDate(sermon.redactedAt)}. The manuscript is kept.
           </p>
-        )}
+        ) : sermon.retainUntil ? (
+          <p className="mt-2 text-xs text-gray-500">
+            {sermon.approvedAt
+              ? `Transcript removed on ${formatDate(sermon.retainUntil)}. The approved manuscript is kept.`
+              : `Kept until ${formatDate(sermon.retainUntil)}, then deleted.`}
+          </p>
+        ) : null}
       </div>
 
       {/* Tabs */}
@@ -461,7 +467,12 @@ function SermonDetailPanel({ id, onDeleted }: { id: string; onDeleted: () => voi
                 ))}
               </div>
             )}
-            {sermon.segments.length === 0 ? (
+            {sermon.redactedAt ? (
+              <p className="text-sm text-gray-400">
+                The spoken transcript was removed on {formatDate(sermon.redactedAt)}, 90 days after the service. Your approved
+                manuscript is kept.
+              </p>
+            ) : sermon.segments.length === 0 ? (
               <p className="text-sm text-gray-400">No transcript captured yet.</p>
             ) : (
               <ol className="space-y-1.5">

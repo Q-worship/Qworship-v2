@@ -76,8 +76,42 @@ async function run() {
     $or: [{ endedAt: { $lt: cutoff } }, { endedAt: { $exists: false }, createdAt: { $lt: cutoff } }],
   });
   console.log(`\nRetention is ${RETENTION_DAYS} days.`);
-  console.log(`  already older     ${olderThanRetention} (${pct(olderThanRetention, total)}) — these expire as soon as they are stamped`);
-  console.log(`  of those, approved ${approvedAndOld}${approvedAndOld ? "   <-- an approved manuscript a pastor would lose" : ""}`);
+  console.log(`  already older     ${olderThanRetention} (${pct(olderThanRetention, total)}) — these are due as soon as they are stamped`);
+  console.log(`  of those, approved ${approvedAndOld}${approvedAndOld ? "   <-- redacted rather than deleted: the manuscript survives" : ""}`);
+
+  // Sweep health. Retention is a scheduled job rather than a TTL index, so it
+  // CAN stop — DISABLE_SCHEDULER, or a job that throws every tick. Overdue
+  // rows are what that looks like from the outside, and the whole reason this
+  // is reported: a retention rule nobody is enforcing should not be silent.
+  const overdue = await SermonTranscript.countDocuments({
+    retainUntil: { $lte: new Date() },
+    redactedAt: { $exists: false },
+  });
+  const redacted = await SermonTranscript.countDocuments({ redactedAt: { $exists: true } });
+  console.log(`\n  redacted so far   ${redacted} — transcript removed, approved manuscript kept`);
+  console.log(
+    `  OVERDUE now       ${overdue}` +
+      (overdue
+        ? "   <-- the sweep is not running: check DISABLE_SCHEDULER and the [Scheduler] logs"
+        : "   (nothing is waiting on the sweep)"),
+  );
+
+  // The TTL index this used to carry, which Mongoose will not remove on its
+  // own. A TTL here would DELETE an approved sermon the sweep means to redact,
+  // so its presence is a correctness problem, not untidiness.
+  const indexes = (await SermonTranscript.collection.indexes()) as Array<{
+    name?: string;
+    key?: Record<string, unknown>;
+    expireAfterSeconds?: number;
+  }>;
+  const ttl = indexes.find((i) => i.key?.retainUntil !== undefined && i.expireAfterSeconds !== undefined);
+  if (ttl) {
+    console.log(
+      `\n  !! A TTL INDEX IS PRESENT on retainUntil (${ttl.name}, expireAfterSeconds ${ttl.expireAfterSeconds}).` +
+        "\n     Mongo will DELETE approved sermons the sweep exists to redact." +
+        "\n     Run: pnpm --filter @qworship/server fix:sermon-retention-index",
+    );
+  }
   console.log();
 }
 

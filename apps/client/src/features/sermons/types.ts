@@ -48,6 +48,8 @@ export interface SermonSummary {
   approvedAt?: string;
   /** When this sermon is deleted. Absent on rows written before retention. */
   retainUntil?: string;
+  /** Set once the spoken transcript was removed and the manuscript kept. */
+  redactedAt?: string;
   createdAt?: string;
   updatedAt: string;
 }

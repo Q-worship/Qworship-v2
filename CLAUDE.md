@@ -286,12 +286,30 @@ anywhere") after checking four places and missing this one; see
   generation, drafts, the template and pasting in outside transcripts — the
   parts that cost money per sermon. The client gates control by control; the
   Sermons menu entry no longer refuses anybody.
-- **`retainUntil` + a TTL index delete a sermon 90 days after it ends.**
-  Stamped on end and at creation, so a recording nobody closes still expires.
-  **There is no exception for an approved manuscript**, which was a deliberate
-  choice over keeping manuscripted sermons forever; the client shows the date
-  so nobody learns it by finding a sermon missing. A row with no `retainUntil`
-  is never touched, which is what leaves pre-backfill rows alone.
+- **Retention is 90 days from the sermon's end, and it REDACTS rather than
+  deletes an approved manuscript.** The manuscript and the verbatim speech are
+  one document — `manuscript` sits beside `segments` — so exempting an approved
+  sermon from deletion would hold that speech forever and reinstate the archive
+  retention exists to prevent, while deleting it would destroy work a pastor
+  wrote and signed off. So the sweep empties `segments` and keeps the
+  manuscript, references and metadata. `retentionVerdictFor` is the pure rule;
+  `pnpm test:retention` covers it, including the case that must never regress —
+  **a missing `retainUntil` is never due**, since reading it as "due now" would
+  delete the whole corpus on the first tick.
+- **It is a scheduled sweep, NOT a TTL index.** A TTL can only delete a whole
+  document, so it cannot redact. The trade is that `DISABLE_SCHEDULER` switches
+  retention off where an index could not, so `audit:sermons` reports anything
+  OVERDUE — a retention rule nobody is enforcing should not be silent.
+  `retainUntil` is stamped on end and at creation, so a recording nobody closes
+  still expires; a row without one is never touched, which is what leaves
+  pre-backfill rows alone.
+- **A TTL index may exist in production from the first version of this.**
+  `autoIndex` is on, so merely connecting with that model built it — any
+  machine that ran `audit:sermons` or the backfill in that window created it,
+  and Mongoose never drops an index it has stopped declaring. Left in place it
+  deletes exactly the approved sermons the sweep means to redact. `pnpm
+  fix:sermon-retention-index` drops it and rebuilds the plain one;
+  `audit:sermons` shouts if it is there.
 - **`organizationId` is resolved from the same call the meter uses**, so a
   sermon and the hours it consumed are attributed to the same church or to
   neither. The recorder exists before the church is known, so

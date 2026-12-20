@@ -40,7 +40,9 @@ export const listSermons = async (req: Request, res: Response) => {
   try {
     const rows = await SermonTranscript.find({ userId: userIdOf(req) })
       .sort({ serviceDate: -1, createdAt: -1 })
-      .select("title preacher serviceDate source status wordCount manuscriptStatus manuscript.title approvedAt retainUntil createdAt updatedAt endedAt")
+      .select(
+        "title preacher serviceDate source status wordCount manuscriptStatus manuscript.title approvedAt retainUntil redactedAt createdAt updatedAt endedAt",
+      )
       .lean();
     res.json({
       ok: true,
