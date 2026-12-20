@@ -45,7 +45,37 @@ marked `recording` that were never closed, and a 51,380-word row — a
 probably merged separate services into one document. A merged row is two
 sermons wearing one label.
 
-**Next, and now unblocked:** measure quote mode against the corpus.
+**Measurement, built 2026-12-20.** `pnpm measure:quote-mode` replays every
+stored sermon through the live matcher and reports what it would have
+suggested; `pnpm test:quote` asserts the matcher itself for the first time
+(20 cases — it finds John 3:16 in "for God so loved the world", stays silent
+on ordinary preaching and on a bare citation, and reports a span).
+
+Three things about the harness are worth knowing before reading its output:
+
+- **It replays finalised utterances only.** Live, `runQuoteMatch` fires on
+  every Deepgram partial as well as the final wording, and partials are not
+  stored. So the replay sees fewer, later windows than production: it can miss
+  a suggestion the live path made mid-utterance. It is a faithful replay of
+  the final wording, which is what any suggestion is ultimately judged on.
+- **It cannot compute precision.** Nothing in the data says which verses were
+  actually read aloud. What it computes instead is *self-verification* — the
+  matcher claims N consecutive words matched the verse, and the verse text
+  comes back with the candidate, so the claim is checked. A failure means a
+  run length reached without the words being there, which 32-bit FNV over
+  ~530k shingles makes possible (roughly thirty colliding pairs). That is a
+  floor, not precision: a verified suggestion can still be the wrong verse.
+- **Precision needs a person.** `--sample N --out <file>` writes suggestions
+  with their matched text and verse for human judging, with a `correct: null`
+  to fill in. That file holds real transcript text and is gitignored.
+
+The numbers to read, in order: UNVERIFIED (anything above zero is a defect),
+suggestions per 1,000 words (the trust number — an engine that speaks
+constantly gets ignored however often it is right), concentration in the top
+verses (fame-matching rather than hearing a reading — the same failure the
+thematic design plans to suppress), then corroboration by spoken citation.
+
+**Next:** run it, then judge a sample.
 
 ## Quote mode today
 

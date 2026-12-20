@@ -25,3 +25,8 @@ apps/server/uploads/presentations/*
 # Production rows removed by cleanup:duplicate-churches — the only way back.
 # Keep the file; it must never be committed.
 duplicate-churches-removed-*.json
+
+# Quote-mode judging samples from measure:quote-mode --out. These contain
+# real sermon transcript text, which must never be committed.
+judge*.json
+quote-sample-*.json
