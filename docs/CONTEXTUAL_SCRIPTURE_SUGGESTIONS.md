@@ -502,9 +502,19 @@ something already running rather than a decision ahead:
    gate. The backfill for existing rows is written and **not applied**.
 2. **Measure quote mode** against the corpus. It is shipped and unmeasured, and
    the tooling is the same tooling the new engine needs.
-3. **Operator-typed topical search** over a public-domain index. No AI, no cost,
-   no trigger problem — and it reveals what operators actually search for, which
-   is the data needed to tune everything after it.
+3. ~~**Operator-typed topical search**~~ — **BUILT AND REVERTED** (2026-12-22).
+   The doc argued for it as the safe first increment; in practice it put a
+   search tier in front of a feature that was working, and the decision is that
+   contextual suggestion should be a TOGGLED MODE reached by voice, exactly as
+   quote mode is — not a second way to type. The embedding foundation it was
+   built on stays (`verseEmbedding.model.ts`, `embedding.service.ts`,
+   `verseSearch.service.ts`, `embed:kjv`, `search:verses`); the client tier and
+   the `/bible/topical` route are gone.
+
+   Worth keeping from the attempt: typing a topic into the reference box
+   projected PROVERBS 1:4 for "love of god", because `/bible/search` is tuned
+   for spoken commands and answers with its best guess. Any future typed
+   surface has to reckon with that; a voice-toggled mode does not.
 4. **The passive related panel** — hierarchy plus embeddings, rate-limited,
    visually distinct from the verbatim pill.
 5. **LLM rerank** over the closed candidate list.

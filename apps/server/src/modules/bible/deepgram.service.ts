@@ -1,4 +1,9 @@
 import { EventEmitter } from "events";
+import {
+  reportVendorFailure,
+  billingReasonForStatus,
+  type VendorFailureReason,
+} from "../notifications/vendor-alert.service.js";
 import WebSocket from "ws";
 
 /**
@@ -49,6 +54,15 @@ export class DeepgramTranscriptionService extends EventEmitter {
   private keepAliveTimer: ReturnType<typeof setInterval> | null = null;
   private pendingAudio: Buffer[] = [];
   private shouldReconnect = true;
+  /**
+   * Set when the handshake was refused for a reason retrying cannot fix.
+   *
+   * 402 and 401 are not network blips: the account needs paying or the key is
+   * wrong, and the next eight attempts will be refused identically. Before
+   * this, a 402 cost ninety seconds of backoff and told the operator only
+   * "disconnected".
+   */
+  private fatalRefusal: { status: number; reason: VendorFailureReason } | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private finalizedTranscriptParts: string[] = [];
   private utteranceParts: string[] = [];
@@ -217,9 +231,31 @@ export class DeepgramTranscriptionService extends EventEmitter {
         },
       });
 
+      // ws reports the HTTP status of a refused handshake here and nowhere
+      // else; the "error" event that follows carries only a message string.
+      // This is the only place the difference between "the network wobbled"
+      // and "the account is unpaid" is actually available.
+      this.socket.on("unexpected-response", (_req, res) => {
+        const status = res.statusCode ?? 0;
+        const reason = billingReasonForStatus(status);
+        console.error(`[Deepgram] Handshake refused with HTTP ${status}`);
+        if (reason) {
+          this.fatalRefusal = { status, reason };
+          // Not awaited: a live socket is mid-failure and must not wait on a
+          // mailer. Claimed once per window, so the retries and every other
+          // church hitting the same wall do not each send one.
+          void reportVendorFailure({
+            vendor: "deepgram",
+            reason,
+            detail: `HTTP ${status} on the transcription socket`,
+          });
+        }
+      });
+
       this.socket.on("open", () => {
         this.isConnecting = false;
         this.reconnectAttempts = 0;
+        this.fatalRefusal = null;
         this.emit("connected");
         console.log("[Deepgram] Connection established (Nova-3, QC61, Stage 4 low-latency mode)");
         // Fix 4: Start KeepAlive pings to prevent 10-second timeout during silence
@@ -369,6 +405,24 @@ export class DeepgramTranscriptionService extends EventEmitter {
         this._stopKeepAlive();
         this.emit("disconnected");
         this.cleanup();
+        if (this.fatalRefusal) {
+          // Retrying a 402 or a 401 is certain to fail. Stop, and say why in
+          // terms the operator can act on -- "disconnected" taught them
+          // nothing and sent them looking at their own wifi.
+          console.error(
+            `[Deepgram] Not reconnecting: HTTP ${this.fatalRefusal.status} is an account problem, not a network one.`,
+          );
+          this.shouldReconnect = false;
+          this.emit(
+            "error",
+            new Error(
+              this.fatalRefusal.reason === "payment_required"
+                ? "Transcription is unavailable: the speech service account needs payment. An administrator has been notified."
+                : "Transcription is unavailable: the speech service rejected our credentials. An administrator has been notified.",
+            ),
+          );
+          return;
+        }
         if (this.shouldReconnect) {
           if (this.reconnectAttempts >= RECONNECT_MAX_ATTEMPTS) {
             console.error(

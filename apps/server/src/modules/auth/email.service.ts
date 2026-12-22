@@ -268,3 +268,47 @@ export async function sendAdminCredentialsEmail(
 function escapeHtml(value: string) {
   return value.replace(/[&<>'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]!);
 }
+
+/**
+ * A paid third party has stopped serving us, sent to an admin's inbox.
+ *
+ * The exception to this product sending no billing email, and the reason is
+ * the failure mode: an in-app notice reaches somebody only if they open
+ * Q-worship, and the morning this matters most is the one where nobody does.
+ * When Deepgram refuses, hands-free Bible is dead in every church
+ * simultaneously, and the alternative to an email is a congregation finding
+ * out before the people who can pay the bill.
+ *
+ * Deliberately plain: what broke, what stopped working, what the vendor said.
+ * No marketing, no link to our own product -- the action is on another
+ * company's dashboard, and whoever reads this knows where.
+ */
+export async function sendVendorCreditEmail(
+  to: string,
+  firstName: string | undefined,
+  options: { vendor: string; headline: string; impact: string; detail?: string },
+) {
+  const { vendor, headline, impact, detail } = options;
+  const subject = `Action needed: ${vendor} has stopped serving Q-worship`;
+
+  const text =
+    `Hello ${firstName || "there"},\n\n` +
+    `${headline}.\n\n` +
+    `${impact}\n\n` +
+    (detail ? `The service said: ${detail}\n\n` : "") +
+    `This will not resolve on its own. Check the ${vendor} account.\n`;
+
+  await createTransport().sendMail({
+    from: sender(),
+    to: { address: to, name: firstName || to },
+    subject,
+    text,
+    html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#111111">
+      <h2 style="margin:0 0 16px;color:#b91c1c">${escapeHtml(headline)}</h2>
+      <p>Hello ${escapeHtml(firstName || "there")},</p>
+      <p><strong>${escapeHtml(impact)}</strong></p>
+      ${detail ? `<p style="color:#555">The service said: ${escapeHtml(detail)}</p>` : ""}
+      <p>This will not resolve on its own. Check the ${escapeHtml(vendor)} account.</p>
+    </div>`,
+  });
+}

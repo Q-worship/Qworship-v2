@@ -19,6 +19,7 @@
     "test:retention": "tsx tests/sermon-retention.test.ts",
     "test:quote": "tsx tests/quote-mode.test.ts",
     "test:embedding": "tsx tests/embedding.test.ts",
+    "test:vendor-alert": "tsx tests/vendor-alert.test.ts",
     "seed:demo": "tsx tests/seed-demo-network.ts",
     "import:bible-export": "tsx src/scripts/import-wide-bible-export.ts",
     "audit:bible": "tsx src/scripts/audit-bible-database.ts",

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { searchBible, handleVoiceCommand, structuredSearchBible, exportBibleVersion, getBibleRevisions, getBibleTranslations, topicalSearchBible } from './bible.controller.js';
+import { searchBible, handleVoiceCommand, structuredSearchBible, exportBibleVersion, getBibleRevisions, getBibleTranslations } from './bible.controller.js';
 import { BibleService } from './bible.service.js';
 import { protect, requireProductAccess } from '../auth/auth.middleware.js';
 import { requireFeatureWhen } from '../billing/capability.middleware.js';
@@ -30,19 +30,6 @@ bibleRouter.post('/voice-command', protect, requireProductAccess, paidVersion, h
 bibleRouter.get('/export/:version', protect, requireProductAccess, paidVersion, exportBibleVersion);
 bibleRouter.get('/revisions', protect, requireProductAccess, getBibleRevisions);
 bibleRouter.get('/translations', protect, requireProductAccess, getBibleTranslations);
-
-/**
- * Topical search carries NO version gate and no feature gate, deliberately.
- *
- * No version is asked for — it answers with references, matched against the
- * KJV, and the client loads the chapter in whatever version that church is
- * entitled to, where the existing gate already applies. And it is not a
- * premium capability: if finding a verse about forgiveness is ever to be one,
- * that is a decision to make on purpose, not by it arriving gated on the day
- * it shipped. Removing a gate later is easy; adding one takes it from
- * somebody.
- */
-bibleRouter.get('/topical', protect, requireProductAccess, topicalSearchBible);
 
 // Diagnostic endpoint: verify in-memory store is loaded
 bibleRouter.get('/store-status', (_req, res) => {

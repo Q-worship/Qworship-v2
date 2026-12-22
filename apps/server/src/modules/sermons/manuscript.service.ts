@@ -7,6 +7,7 @@ import type {
   IManuscriptDraft,
 } from "./sermon.model.js";
 import { countWords } from "./sermon.recorder.js";
+import { reportIfVendorBillingError } from "../notifications/vendor-alert.service.js";
 
 /**
  * Turns a raw live transcript into a clean, structured sermon manuscript.
@@ -169,6 +170,10 @@ async function completeJson<T>(
       return parseJson<T>(response.choices[0]?.message?.content);
     } catch (err) {
       lastError = err;
+      // An unpaid or exhausted account will refuse the retry too, and every
+      // chunk of every manuscript after it. Reported once per window, so a
+      // long sermon's many chunks do not each raise an alert.
+      if (await reportIfVendorBillingError(provider, err)) break;
     }
   }
   throw lastError;

@@ -3,6 +3,8 @@ import { bibleVersionNeedsPlan } from "@qworship/shared";
 import { db } from "../lib/db";
 import { apiClient } from "../lib/api";
 import { useBibleRAMCache } from "../features/dashboard/hooks/useBibleRAMCache";
+import { queryClient } from "../lib/queryClient";
+import { fetchCapabilities, CAPABILITIES_KEY } from "../lib/billingApi";
 
 const versionHydrations = new Map<string, Promise<void>>();
 const REVISION_CHECK_INTERVAL_MS = 5 * 60 * 1000;
@@ -22,6 +24,35 @@ export interface BibleSyncProgress {
  * Payment Required). Only ever true for a translation that needs a plan: a refusal of the free
  * one would be a real fault and is treated as one.
  */
+/**
+ * The versions this church may actually download.
+ *
+ * Asked BEFORE requesting anything, rather than discovered by being refused.
+ * Every startup used to request all thirteen translations and collect twelve
+ * 402s -- the refusals were handled, so nothing broke, but each one is a round
+ * trip nobody could ever use, on the slowest path in the app.
+ *
+ * Read from the cache the rest of the app already fills; if it is not there
+ * yet, fetched once. A failure to find out is treated as KJV-only, which is
+ * the version every plan has: the wrong guess then costs a church a download
+ * it could have had, and the next sync gets it. Guessing the other way would
+ * put the twelve refusals back.
+ */
+const allowedVersions = async (versions: string[]): Promise<string[]> => {
+  let allVersions = false;
+  try {
+    const cached = queryClient.getQueryData<{ capabilities?: { features?: Record<string, boolean> } }>(
+      CAPABILITIES_KEY,
+    );
+    const capabilities = cached?.capabilities ?? (await fetchCapabilities()).capabilities;
+    allVersions = capabilities?.features?.["bible.allVersions"] === true;
+  } catch {
+    allVersions = false;
+  }
+  if (allVersions) return versions;
+  return versions.filter((version) => !bibleVersionNeedsPlan(version));
+};
+
 export const isPlanLockedError = (version: string, error: unknown): boolean =>
   bibleVersionNeedsPlan(version) &&
   (error as { response?: { status?: number } } | null)?.response?.status === 402;
@@ -162,18 +193,22 @@ export const syncAllBibleVersions = async (
     .filter(Boolean);
   if (!versions.length) throw new Error("No imported Bible translations are available to synchronize");
 
+  const permitted = await allowedVersions(versions);
+  if (!permitted.length) throw new Error("No imported Bible translations are available to synchronize");
+
   // The translations this device now holds for this church
   const available: string[] = [];
-  for (let index = 0; index < versions.length; index += 1) {
-    const version = versions[index];
-    onProgress?.({ completed: index, total: versions.length, version, status: "downloading" });
+  for (let index = 0; index < permitted.length; index += 1) {
+    const version = permitted[index];
+    onProgress?.({ completed: index, total: permitted.length, version, status: "downloading" });
     try {
       await ensureBibleVersionCached(version);
       available.push(version);
     } catch (error) {
-      // The catalogue lists every translation, but the server only hands over the ones the
-      // church's plan includes. One it does not include is left out - not a reason to stop
-      // somebody opening their workspace. Anything else (network, server fault) still stops.
+      // Still tolerated, as a backstop rather than the mechanism: the list is
+      // filtered by plan above, so a 402 here means the plan changed under us
+      // mid-sync. Not a reason to stop somebody opening their workspace.
+      // Anything else (network, server fault) still stops.
       if (!isPlanLockedError(version, error)) throw error;
     }
     onProgress?.({ completed: index + 1, total: versions.length, version, status: "ready" });
@@ -204,13 +239,11 @@ export const useBibleSync = (enabled = true) => {
   const hydrateDefaultVersions = useCallback(async () => {
     setIsSyncing(true);
     try {
-      // We sequentially download to avoid choking network/memory on initially massive payload
-      await checkAndHydrateTargetVersion("kjv", false);
-      await checkAndHydrateTargetVersion("nkjv", false);
-      await checkAndHydrateTargetVersion("amp", false);
-      await checkAndHydrateTargetVersion("msg", false);
-      await checkAndHydrateTargetVersion("esv", false);
-      await checkAndHydrateTargetVersion("niv", false);
+      // Sequential, to avoid choking network and memory on a massive payload,
+      // and filtered by plan so a free church fetches KJV and stops rather
+      // than being refused five times.
+      const wanted = await allowedVersions(["kjv", "nkjv", "amp", "msg", "esv", "niv"]);
+      for (const version of wanted) await checkAndHydrateTargetVersion(version, false);
     } finally {
       setIsSyncing(false);
     }
