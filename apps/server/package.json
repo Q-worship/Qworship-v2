@@ -18,6 +18,7 @@
     "test:usage": "tsx tests/usage-series.test.ts",
     "test:retention": "tsx tests/sermon-retention.test.ts",
     "test:quote": "tsx tests/quote-mode.test.ts",
+    "test:embedding": "tsx tests/embedding.test.ts",
     "seed:demo": "tsx tests/seed-demo-network.ts",
     "import:bible-export": "tsx src/scripts/import-wide-bible-export.ts",
     "audit:bible": "tsx src/scripts/audit-bible-database.ts",
@@ -39,7 +40,8 @@
     "audit:sermons": "tsx src/scripts/audit-sermons.ts",
     "backfill:sermon-retention": "tsx src/scripts/backfill-sermon-retention.ts",
     "fix:sermon-retention-index": "tsx src/scripts/fix-sermon-retention-index.ts",
-    "measure:quote-mode": "tsx src/scripts/measure-quote-mode.ts"
+    "measure:quote-mode": "tsx src/scripts/measure-quote-mode.ts",
+    "embed:kjv": "tsx src/scripts/embed-kjv.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1020.0",

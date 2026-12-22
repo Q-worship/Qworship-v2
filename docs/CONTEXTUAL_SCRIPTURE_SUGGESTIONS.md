@@ -308,6 +308,42 @@ Not a choice between them. The intended layering:
   single verse.
 - **The LLM, if used, reranks a closed candidate list.** It never generates
   references.
+- **Three pills, ranked, grouped under their shared parent** (agreed
+  2026-12-22). The thematic answer is a ranked list, so showing one pick throws
+  away the engine's real output and is wrong more often than it needs to be.
+  Three rather than five: five is a lot to read mid-service, they share the
+  panel with the verbatim pill, and past the third candidate it is mostly
+  noise.
+
+  ```
+  Love  ·  held 40s
+     ├ sacrificial            John 15:13
+     ├ of enemies             Matthew 5:44
+     └ God's love             1 John 4:8
+  ```
+
+  Because siblings stay live in the tree model, the candidates are usually
+  siblings under one parent, so the panel needs one header and three short
+  distinguishing labels rather than three near-identical rows.
+- **Labels, not a score, and elapsed time rather than a percentage.** With
+  several pills the reasoning matters MORE, not less: three rows reading
+  "related · 0.83 / 0.79 / 0.74" give the operator nothing to choose with and
+  they will take the top one every time, which is the single-pill design with
+  extra steps. "sacrificial" / "of enemies" / "God's love" can be judged in a
+  second. Rank order already carries "this one is closest"; the numbers would
+  add precision that is not there, next to a verbatim score that is real. Time
+  held is a measured fact and can be shown. The similarity score stays
+  internal, ordering candidates and deciding whether to surface at all.
+- **Nothing auto-projects, and that is worth more than it first appears.**
+  Verified in the code: the pill has Confirm and Dismiss, and `projectVerse` is
+  called only from `confirmSuggestion`. A wrong suggestion is therefore SAFE —
+  nothing reaches the congregation — which argues for shipping earlier and
+  tuning from real use rather than perfecting in the dark. The asymmetry to
+  keep in view is that the human check is weaker here than for verbatim: a
+  reading can be verified in two seconds against the words being spoken, while
+  "is this verse relevant to what he is saying?" is interpretation, done under
+  pressure. That is the real reason the chain is shown — it converts a
+  judgement into a check.
 
 ### Still open from the discussion
 
