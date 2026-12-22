@@ -30,3 +30,4 @@ duplicate-churches-removed-*.json
 # real sermon transcript text, which must never be committed.
 judge*.json
 quote-sample-*.json
+judge-thematic*.json

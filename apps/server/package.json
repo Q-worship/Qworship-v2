@@ -45,7 +45,8 @@
     "fix:sermon-retention-index": "tsx src/scripts/fix-sermon-retention-index.ts",
     "measure:quote-mode": "tsx src/scripts/measure-quote-mode.ts",
     "embed:kjv": "tsx src/scripts/embed-kjv.ts",
-    "search:verses": "tsx src/scripts/search-verses.ts"
+    "search:verses": "tsx src/scripts/search-verses.ts",
+    "measure:thematic": "tsx src/scripts/measure-thematic.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1020.0",
