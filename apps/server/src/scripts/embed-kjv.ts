@@ -42,6 +42,11 @@ dotenv.config();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+/** Write attempts per batch, before the vectors are given up on. */
+const WRITE_ATTEMPTS = 4;
+/** First backoff; doubles. 1s, 2s, 4s rides out a half-minute of bad network. */
+const WRITE_BACKOFF_MS = 1000;
+
 const flag = (name: string) => process.argv.includes(`--${name}`);
 const numberFlag = (name: string) => {
   const at = process.argv.indexOf(`--${name}`);
@@ -118,21 +123,43 @@ async function run() {
       }
       // One upsert per verse, keyed on the unique index, so re-running cannot
       // duplicate and a partial batch is simply re-done next time.
-      await VerseEmbedding.bulkWrite(
-        batch.map((v, n) => ({
-          updateOne: {
-            filter: { version: "kjv", book: v.book, chapter: v.chapter, verse: v.verse },
-            update: {
-              $set: { text: v.text, embeddingModel: model, dims, embedding: vectors[n] },
-            },
-            upsert: true,
+      const ops = batch.map((v, n) => ({
+        updateOne: {
+          filter: { version: "kjv", book: v.book, chapter: v.chapter, verse: v.verse },
+          update: {
+            $set: { text: v.text, embeddingModel: model, dims, embedding: vectors[n] },
           },
-        })),
-      );
+          upsert: true,
+        },
+      }));
+
+      // THE WRITE IS RETRIED, THE EMBEDDING IS NOT. Two runs against Atlas
+      // lost 9,280 verses to `secureConnect` and monitor timeouts -- every one
+      // of them already embedded, the slow part done, and thrown away because
+      // the write failed. Embedding is ~100ms a verse and the write is
+      // milliseconds, so holding vectors we already have and trying again is
+      // free next to redoing them on a later run.
+      //
+      // Upserts keyed on the unique index, so a retry after a write that
+      // actually landed is harmless.
+      let writeError: unknown;
+      for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
+        try {
+          await VerseEmbedding.bulkWrite(ops);
+          writeError = undefined;
+          break;
+        } catch (err) {
+          writeError = err;
+          if (attempt < WRITE_ATTEMPTS - 1) {
+            await new Promise((resolve) => setTimeout(resolve, WRITE_BACKOFF_MS * 2 ** attempt));
+          }
+        }
+      }
+      if (writeError) throw writeError;
       written += batch.length;
     } catch (err: any) {
-      // A failed batch is left undone rather than retried here: the run is
-      // resumable, so the cheapest recovery is to run it again.
+      // Only after the retries: the run is resumable, so what is left here is
+      // picked up by running it again.
       failed += batch.length;
       console.error(`  batch at ${i} failed: ${err?.message ?? err}`);
     }
