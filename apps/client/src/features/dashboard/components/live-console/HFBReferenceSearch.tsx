@@ -3,10 +3,56 @@ import { Loader2, Search } from "lucide-react";
 import { apiClient } from "@/lib/api";
 import { useHFBStore } from "../../hooks/useHFBStore";
 import { parseHFBReference } from "../../lib/hfbFastReferenceParser";
+import { BIBLE_BOOKS_LCC } from "../../data/bibleBooks";
 
 interface Props {
   /** Project a verse of the chapter now loaded in the HFB store. */
   onProject: (verseNumber: number, text: string) => void;
+}
+
+/**
+ * Book names, split two ways for the test below.
+ *
+ * Single-word names are matched as WHOLE WORDS and multi-word names as a
+ * phrase. Splitting the multi-word ones into their parts would put "of" in
+ * this set -- from "Song of Solomon" -- and "love of god" would then read as a
+ * reference, which is the exact failure this is here to prevent.
+ */
+const SINGLE_WORD_BOOKS = new Set(
+  BIBLE_BOOKS_LCC.map((b) => b.name.toLowerCase()).filter((name) => !name.includes(" ")),
+);
+const MULTI_WORD_BOOKS = BIBLE_BOOKS_LCC.map((b) => b.name.toLowerCase()).filter((name) =>
+  name.includes(" "),
+);
+
+/**
+ * Could this plausibly be a scripture reference at all?
+ *
+ * This guard exists because of a real failure, not a theoretical one. Typing
+ * "love of god" reached /bible/search, which is tuned for SPOKEN commands and
+ * answers with its best guess -- it returned Proverbs 1:4 and the Live Console
+ * projected it. An unrelated verse on the screen is far worse than no answer,
+ * and it also meant the topical tier was unreachable for exactly the phrases
+ * it exists to serve: a topic almost never contains a book name or a digit.
+ *
+ * The endpoint is not at fault and is not changed: it is lenient on purpose,
+ * because a preacher saying a reference aloud arrives mangled and a best guess
+ * is the right behaviour there. It is the wrong behaviour for typed text,
+ * where the operator can see what they wrote, so the judgement belongs here.
+ *
+ * Deliberately generous: any digit, or a book name, is enough. "Psalms" alone
+ * passes, "1 cor 13" passes, "John" passes. A false pass costs a round trip
+ * and falls through to topical anyway; a false FAIL would make a real
+ * reference unreachable, which is the one outcome worth avoiding.
+ */
+export function looksLikeReference(text: string): boolean {
+  const lower = text.toLowerCase();
+  if (/\d/.test(lower)) return true;
+  if (MULTI_WORD_BOOKS.some((name) => lower.includes(name))) return true;
+  return lower
+    .split(/[^a-z]+/)
+    .filter(Boolean)
+    .some((word) => SINGLE_WORD_BOOKS.has(word));
 }
 
 interface TopicalHit {
@@ -24,8 +70,10 @@ interface TopicalHit {
  * never has to say which KIND of thing they are typing:
  *
  *  1. A full reference ("John 3:16") parses locally and loads instantly.
- *  2. Anything that still looks like one ("Jn 3:16", "1 cor 13") goes through
- *     the same /bible/search the On-screen Bible uses.
+ *  2. Anything that STILL LOOKS LIKE ONE ("Jn 3:16", "1 cor 13") goes through
+ *     the same /bible/search the On-screen Bible uses. "Looks like one" is
+ *     tested here rather than left to that endpoint -- see `looksLikeReference`
+ *     for why it has to be.
  *  3. Anything else -- "forgiveness", "worry and anxiety", "God provides" --
  *     goes to /bible/topical, which finds verses by MEANING. The KJV says "Be
  *     careful for nothing" where a person says anxiety, so this tier reaches
@@ -48,6 +96,8 @@ export function HFBReferenceSearch({ onProject }: Props) {
   const resolve = async (text: string, version: string) => {
     const local = parseHFBReference(text);
     if (local) return { book: local.book, chapter: local.chapter, verse: local.verse };
+    // Only ask the reference endpoint about things that could be references.
+    if (!looksLikeReference(text)) return null;
     const { data } = await apiClient.get(
       `/bible/search?reference=${encodeURIComponent(text)}&version=${version.toLowerCase()}`,
     );
