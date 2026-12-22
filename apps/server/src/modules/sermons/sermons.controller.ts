@@ -150,7 +150,19 @@ export const generateSermonManuscript = async (req: Request, res: Response) => {
     const sermon = await findOwned(req, res);
     if (!sermon) return;
 
-    const provider: ManuscriptProvider = PROVIDERS.includes(req.body?.provider) ? req.body.provider : "openai";
+    // Groq by default, not OpenAI. The OpenAI account ran out of credits and
+    // every generation failed with a 429 while the default pointed there;
+    // Groq is configured, speaks the same chat-completions protocol, and is
+    // what `manuscript.service.ts` was made swappable for. Point this back at
+    // "openai" (or set SERMON_DEFAULT_PROVIDER) once that account is funded.
+    const fallbackProvider: ManuscriptProvider = PROVIDERS.includes(
+      process.env.SERMON_DEFAULT_PROVIDER as ManuscriptProvider,
+    )
+      ? (process.env.SERMON_DEFAULT_PROVIDER as ManuscriptProvider)
+      : "groq";
+    const provider: ManuscriptProvider = PROVIDERS.includes(req.body?.provider)
+      ? req.body.provider
+      : fallbackProvider;
     const style: ManuscriptStyle = STYLES.includes(req.body?.style) ? req.body.style : "readable";
     const model = typeof req.body?.model === "string" && req.body.model.trim() ? req.body.model.trim() : undefined;
 

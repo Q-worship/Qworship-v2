@@ -20,9 +20,10 @@ dotenv.config();
  * search and, later, the thematic suggestion engine — and under neither does
  * quote mode change: nothing here touches the shingle index or any live path.
  *
- * Dry run by default, and the dry run is the point. It reports what would be
- * embedded, the token estimate, and how much room the vectors will take, all
- * without spending anything.
+ * Dry run by default. It reports what would be embedded and how much room the
+ * vectors will take. Embedding runs LOCALLY, so there is no bill to estimate
+ * and nothing to approve -- the only cost is CPU time and the ~90 MB model
+ * downloaded once on first use.
  *
  * SAFE TO RE-RUN. A verse already embedded with the SAME model and dimensions
  * is skipped, so an interrupted run resumes and a finished one is a no-op.
@@ -33,6 +34,10 @@ dotenv.config();
  *   pnpm --filter @qworship/server embed:kjv --apply
  *   pnpm --filter @qworship/server embed:kjv --apply --rebuild
  *   pnpm --filter @qworship/server embed:kjv --apply --limit 500   (a sample first)
+ *
+ * It is slow and that is expected: a few hundred verses a second on WASM, so
+ * the full KJV is minutes rather than seconds. It is a one-off, and resumable,
+ * so there is no harm in stopping it.
  */
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -79,10 +84,6 @@ async function run() {
     .filter((v) => rebuild || !existing.has(`${v.book}|${v.chapter}|${v.verse}`))
     .slice(0, limit ?? undefined);
 
-  // ~4 characters per token is the usual rule of thumb; good enough to size a
-  // one-off, not good enough to quote as a bill.
-  const characters = todo.reduce((sum, v) => sum + v.text.length, 0);
-  const estimatedTokens = Math.round(characters / 4);
   // BSON stores each number as an 8-byte double.
   const storageMb = Math.round((todo.length * dims * 8) / (1024 * 1024));
 
@@ -90,19 +91,8 @@ async function run() {
   console.log(`  verses in the KJV      ${verses.length.toLocaleString()}`);
   console.log(`  already embedded       ${existing.size.toLocaleString()}${rebuild ? " (ignored: --rebuild)" : ""}`);
   console.log(`  to embed now           ${todo.length.toLocaleString()}${limit ? ` (capped by --limit ${limit})` : ""}`);
-  console.log(`  estimated tokens       ~${estimatedTokens.toLocaleString()} (at ~4 chars/token)`);
   console.log(`  vectors will occupy    ~${storageMb} MB in Mongo`);
-  console.log(
-    `\n  Check the current price per million tokens before applying; at any` +
-      `\n  recent embedding rate this is a one-off cost of cents, not dollars,` +
-      `\n  but it is not this script's place to assert a figure.`,
-  );
-  if (dims === 1536) {
-    console.log(
-      `\n  NOTE: 1,536 dimensions puts ~380 MB of vectors in the cluster for a` +
-        `\n  Bible that is 6 MB as text. EMBEDDING_DIMS=512 is ~127 MB.`,
-    );
-  }
+  console.log(`  cost                   none — the model runs in this process`);
 
   if (todo.length === 0) {
     console.log(`\nNothing to do.\n`);
@@ -114,6 +104,7 @@ async function run() {
     return;
   }
 
+  console.log(`\n  Loading the model (first run downloads ~90 MB)...`);
   let written = 0;
   let failed = 0;
   const started = Date.now();

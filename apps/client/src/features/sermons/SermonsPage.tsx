@@ -169,7 +169,9 @@ function SermonDetailPanel({ id, onDeleted }: { id: string; onDeleted: () => voi
   const { allowed: canManuscript } = useFeature("sermons");
   const { openFeatureNotice } = useUpgradePrompt();
   const [tab, setTab] = useState<Tab>(canManuscript ? "manuscript" : "transcript");
-  const [provider, setProvider] = useState<ManuscriptProvider>("openai");
+  // Groq, matching the server's default: the OpenAI account has no credits,
+  // so offering it first would hand the pastor a 429.
+  const [provider, setProvider] = useState<ManuscriptProvider>("groq");
   const [style, setStyle] = useState<ManuscriptStyle>("readable");
   const [working, setWorking] = useState<Manuscript | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -326,8 +328,8 @@ function SermonDetailPanel({ id, onDeleted }: { id: string; onDeleted: () => voi
             onChange={(e) => setProvider(e.target.value as ManuscriptProvider)}
             className="rounded-md border border-white/10 bg-[#120a22] px-2 py-1 text-sm text-white"
           >
-            <option value="openai">OpenAI</option>
             <option value="groq">Groq</option>
+            <option value="openai">OpenAI</option>
           </select>
           <select
             value={style}

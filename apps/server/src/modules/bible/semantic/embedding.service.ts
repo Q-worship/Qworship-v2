@@ -1,55 +1,92 @@
-import OpenAI from "openai";
+import { pipeline, env, type FeatureExtractionPipeline } from "@xenova/transformers";
 
 /**
- * Turning text into vectors, for semantic verse search.
+ * Turning text into vectors, LOCALLY, for semantic verse search.
  *
- * Uses the OpenAI client already in this codebase (`chat.service.ts` for FAQ
- * routing, `manuscript.service.ts` for sermon manuscripts), so this adds no
- * new dependency and no new credential.
+ * Runs a small sentence-embedding model in this process. No API, no key, no
+ * per-call cost, and nothing to fail when a venue's wifi does.
  *
- * DIMENSIONS ARE A DELIBERATE COST CHOICE, not a default worth ignoring.
- * `text-embedding-3-small` returns 1,536 numbers per verse; across the KJV's
- * 31,103 verses, stored as BSON doubles, that is roughly 380 MB — which on a
- * modest Atlas tier is most of the cluster, for a Bible that occupies 6 MB as
- * text. The model supports shortening the vector, and 512 brings it to about
- * 127 MB. Set EMBEDDING_DIMS to change it; a change means a full rebuild,
- * which is why `dims` is stored on every row.
+ * WHY LOCAL RATHER THAN AN API, since the codebase already has an OpenAI
+ * client. Two reasons, and the first is the one that decided it:
  *
- * NOT an offline path. The Live Console deliberately reads Bible text from
- * IndexedDB so it survives venue wifi; a semantic lookup that needs this
- * service does not. That is the reason the design keeps a small LOCAL topical
- * tier in front of it rather than making every suggestion depend on a network.
+ *  - The Live Console deliberately reads Bible text from IndexedDB so it
+ *    survives bad wifi on the one morning of the week that matters. A
+ *    suggestion engine that needs a network call per window of speech breaks
+ *    that exactly when it is least affordable.
+ *  - Cost lands on the hours model. Transcription is $0.46/hr and the whole
+ *    30-hour allowance derives from that single number; per-minute inference
+ *    would add a second cost line to every streaming hour. Local embedding
+ *    costs CPU we already pay for.
+ *
+ * (The immediate prompt was cruder: the OpenAI account ran out of credits
+ * mid-build. But the reasons above are why it was not simply topped up.)
+ *
+ * WHAT IT CAN DO THAT THE SHINGLE INDEX CANNOT. Asked for "worry and anxiety",
+ * this scores Philippians 4:6 at 0.44 against 0.08 for Psalm 23 and -0.03 for
+ * John 3:16. The KJV renders that verse "Be careful for nothing" -- the word
+ * anxiety never appears -- so no word index can reach it, however it is tuned.
+ *
+ * DEPLOYMENT. The model is ~90 MB, downloaded on first use and cached. In a
+ * container that cache must either be writable or baked into the image, or
+ * every cold start re-downloads it. Set TRANSFORMERS_CACHE to a persistent
+ * path. On this machine note that `onnxruntime-node` has no darwin/x64 binary
+ * from 1.30, which is why this uses the transformers build that falls back to
+ * WASM rather than the newest one: slower per call, but it runs on an Intel
+ * Mac as well as on a Linux server.
  */
 
-const DEFAULT_MODEL = "text-embedding-3-small";
-/** OpenAI accepts arrays; this is a request size, not a concurrency limit. */
-export const EMBED_BATCH = 256;
+/** 384 dimensions, ~90 MB, and good enough for verse-length text. */
+const DEFAULT_MODEL = "Xenova/all-MiniLM-L6-v2";
+/** A local batch is about memory, not an API limit. */
+export const EMBED_BATCH = 64;
 
 export const embeddingModel = () => process.env.EMBEDDING_MODEL || DEFAULT_MODEL;
-export const embeddingDims = () => Number(process.env.EMBEDDING_DIMS || 512);
 
-let client: OpenAI | null = null;
-function getClient(): OpenAI {
-  if (client) return client;
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new Error("OPENAI_API_KEY is not configured");
-  client = new OpenAI({ apiKey });
-  return client;
+/**
+ * Vector length, FIXED BY THE MODEL rather than chosen.
+ *
+ * Unlike a hosted embedding API there is no dimensions parameter to shorten
+ * it, so this is a statement of fact about the model, not a tuning knob. It is
+ * stored on every row so a model change can be detected: 384 numbers per verse
+ * is ~91 MB across the KJV.
+ */
+export const embeddingDims = () => Number(process.env.EMBEDDING_DIMS || 384);
+
+if (process.env.TRANSFORMERS_CACHE) env.cacheDir = process.env.TRANSFORMERS_CACHE;
+
+let extractor: Promise<FeatureExtractionPipeline> | null = null;
+
+/**
+ * Load the model once, on first use.
+ *
+ * Deliberately lazy, like the KJV shingle index: a server that never embeds
+ * anything should not pay ~10s and ~90 MB of download at boot.
+ */
+function getExtractor(): Promise<FeatureExtractionPipeline> {
+  if (!extractor) {
+    extractor = pipeline("feature-extraction", embeddingModel()).catch((err) => {
+      // Clear the cache so a transient download failure can be retried rather
+      // than poisoning every later call with the same rejected promise.
+      extractor = null;
+      throw err;
+    });
+  }
+  return extractor;
 }
 
 /** Embed a batch of texts, in the order given. */
 export async function embedTexts(texts: string[]): Promise<number[][]> {
   if (texts.length === 0) return [];
-  const response = await getClient().embeddings.create({
-    model: embeddingModel(),
-    dimensions: embeddingDims(),
-    input: texts,
-  });
-  // The API documents index order, but the vectors are about to be written
-  // against specific verses, so sort rather than trust it: a silent off-by-one
-  // here would attach every verse to its neighbour's meaning, and nothing
-  // downstream could detect it.
-  return [...response.data].sort((a, b) => a.index - b.index).map((d) => d.embedding);
+  const extract = await getExtractor();
+  // Mean pooling over tokens, then normalised to unit length -- which is what
+  // makes cosine similarity below a plain dot product and keeps verses of
+  // very different lengths comparable.
+  const output = await extract(texts, { pooling: "mean", normalize: true });
+  const flat = output.tolist() as number[][];
+  if (flat.length !== texts.length) {
+    throw new Error(`embedded ${flat.length} texts, expected ${texts.length}`);
+  }
+  return flat;
 }
 
 /** Embed one piece of text — an operator's search, or a window of speech. */
@@ -61,10 +98,10 @@ export async function embedOne(text: string): Promise<number[]> {
 /**
  * Cosine similarity between two vectors.
  *
- * Pure, and used for the in-process fallback when there is no Atlas vector
- * index to search: 31,103 vectors of 512 numbers is ~16M multiply-adds, which
- * is tens of milliseconds — fine for a typed search, too slow to run against
- * every window of speech, which is what the Atlas index is for.
+ * Pure, and used for the in-process search when there is no Atlas vector index
+ * to query: 31,103 vectors of 384 numbers is ~12M multiply-adds, tens of
+ * milliseconds. Fine for a typed search; too slow to run against every window
+ * of speech, which is what a vector index would be for.
  */
 export function cosineSimilarity(a: number[], b: number[]): number {
   if (a.length !== b.length || a.length === 0) return 0;
