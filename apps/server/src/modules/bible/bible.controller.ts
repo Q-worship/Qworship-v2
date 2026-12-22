@@ -380,3 +380,49 @@ export const getBibleTranslations = async (_req: Request, res: Response) => {
     })),
   });
 };
+
+/**
+ * Find verses by MEANING rather than by reference or wording.
+ *
+ * The third tier behind the Live Console's search box: "John 3:16" parses as a
+ * reference, a phrase goes to keyword search, and anything else — "forgiveness",
+ * "worry and anxiety", "God provides" — lands here.
+ *
+ * It answers with REFERENCES, not with text to project. Matching is done
+ * against the KJV (the only translation embedded, for licensing reasons), but
+ * the church's own version is what should reach the screen, so the client
+ * loads the chapter in whatever version it is working in. The KJV text comes
+ * back only so the operator can see what they are choosing between.
+ *
+ * Empty results are a normal answer. If nothing is embedded yet the search
+ * returns none rather than erroring: a surface with nothing to search should
+ * show nothing, not break, which is the same trade hours and storage make.
+ */
+export const topicalSearchBible = async (req: Request, res: Response) => {
+  const query = typeof req.query?.q === "string" ? req.query.q : "";
+  const limit = Math.min(Math.max(Number(req.query?.limit) || 8, 1), 25);
+  if (!query.trim()) {
+    return res.status(400).json({ success: false, error: "A search term is required" });
+  }
+
+  try {
+    const { searchVersesByMeaning } = await import("./semantic/verseSearch.service.js");
+    const hits = await searchVersesByMeaning(query, { limit });
+    return res.json({
+      success: true,
+      // Scores are for ORDERING only and are deliberately not sent: a number
+      // with nothing checkable behind it reads as precision the engine does
+      // not have. The order is the claim.
+      results: hits.map((h) => ({
+        book: h.book,
+        chapter: h.chapter,
+        verse: h.verse,
+        reference: `${h.book} ${h.chapter}:${h.verse}`,
+        text: h.text,
+      })),
+    });
+  } catch (error: any) {
+    console.error("[Bible] Topical search failed:", error?.message ?? error);
+    return res.status(500).json({ success: false, error: "Topical search is unavailable" });
+  }
+};
