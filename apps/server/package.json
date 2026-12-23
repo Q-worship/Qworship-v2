@@ -45,6 +45,7 @@
     "fix:sermon-retention-index": "tsx src/scripts/fix-sermon-retention-index.ts",
     "measure:quote-mode": "tsx src/scripts/measure-quote-mode.ts",
     "embed:kjv": "tsx src/scripts/embed-kjv.ts",
+    "snapshot:verses": "tsx src/scripts/build-verse-snapshot.ts",
     "search:verses": "tsx src/scripts/search-verses.ts",
     "measure:thematic": "tsx src/scripts/measure-thematic.ts"
   },

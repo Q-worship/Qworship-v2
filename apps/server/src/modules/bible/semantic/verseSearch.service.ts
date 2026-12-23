@@ -1,10 +1,12 @@
 import { VerseEmbedding } from "./verseEmbedding.model.js";
+import fs from "fs";
 import {
   embedOne,
   embeddingModel,
   embeddingDims,
   cosineSimilarity,
 } from "./embedding.service.js";
+import { readSnapshot, KJV_SOURCE_PATH } from "./verseSnapshot.js";
 
 /**
  * Find verses by MEANING: "forgiveness", "worry and anxiety", "God provides".
@@ -16,9 +18,15 @@ import {
  * every window of speech, which is when the index becomes necessary rather
  * than nice.
  *
+ * The vectors come from the LOCAL SNAPSHOT when there is one, and from Mongo
+ * otherwise. The snapshot is preferred because it is the same data without the
+ * 91 MB transfer that this cluster drops — see verseSnapshot.ts.
+ *
  * The vectors are held in memory after the first search. ~91 MB for the whole
  * KJV, loaded once, which is the same trade the KJV shingle index already
- * makes at ~80 MB: a cost paid only by a process that actually uses it.
+ * makes at ~80 MB: a cost paid only by a process that actually uses it. Note
+ * that a process running BOTH engines carries both, which is worth remembering
+ * before this is put on a small instance.
  */
 
 export interface VerseHit {
@@ -45,26 +53,121 @@ export function clearVerseVectorCache(): void {
   cache = null;
 }
 
+/**
+ * Vectors fetched per round trip.
+ *
+ * One `find()` for the whole index pulls ~91 MB in a single long-running
+ * cursor, and that is exactly the operation this cluster drops: the first
+ * replay died on `PoolClearedOnNetworkError` from a server monitor timeout
+ * part-way through, losing the lot. Pages of 500 are ~1.5 MB each, short
+ * enough to survive a wobble and cheap enough to retry.
+ */
+const LOAD_PAGE = 500;
+const LOAD_ATTEMPTS = 4;
+const LOAD_BACKOFF_MS = 500;
+
+/**
+ * Read the index in pages, keyed on `_id`, retrying each page.
+ *
+ * Paged rather than streamed with a cursor because a cursor cannot be resumed
+ * from where it broke: one network blip and the whole 91 MB is re-fetched. A
+ * page knows its own last `_id`, so a retry re-reads 500 documents, not
+ * 31,103.
+ */
+/**
+ * Read the index from the local snapshot, if there is a usable one.
+ *
+ * Preferred over the database because it is the same data without the
+ * network: a file read of ~48 MB takes under a second, where pulling the
+ * equivalent from Atlas failed three times on this connection. Verse order in
+ * the snapshot is `kjv.json`'s own, which is why no references or text are
+ * stored in it — both come from that file.
+ */
+function loadFromSnapshot(model: string, dims: number): LoadedVector[] | null {
+  const snapshot = readSnapshot(undefined, { model, dims });
+  if (!snapshot) return null;
+
+  const verses: Array<{ book: string; chapter: number; verse: number; text: string }> = JSON.parse(
+    fs.readFileSync(KJV_SOURCE_PATH, "utf-8"),
+  );
+  if (verses.length !== snapshot.meta.count) {
+    console.warn(
+      `[VerseSearch] Snapshot holds ${snapshot.meta.count} vectors for ${verses.length} verses; ignoring it.`,
+    );
+    return null;
+  }
+
+  const loaded: LoadedVector[] = new Array(verses.length);
+  for (let i = 0; i < verses.length; i++) {
+    const verse = verses[i];
+    loaded[i] = {
+      book: verse.book,
+      chapter: verse.chapter,
+      verse: verse.verse,
+      text: verse.text,
+      // A plain array rather than a subarray view: scoring reads these
+      // millions of times and a typed-array view is not faster here, while
+      // holding one keeps the whole 48 MB buffer alive behind every row.
+      embedding: Array.from(snapshot.vectors.subarray(i * dims, (i + 1) * dims)),
+    };
+  }
+  console.log(`[VerseSearch] Loaded ${loaded.length.toLocaleString()} vectors from the local snapshot.`);
+  return loaded;
+}
+
 async function loadVectors(): Promise<LoadedVector[]> {
   const model = embeddingModel();
   const dims = embeddingDims();
   if (cache && cache.model === model && cache.dims === dims) return cache.vectors;
 
-  const rows = await VerseEmbedding.find({ version: "kjv", embeddingModel: model, dims })
-    .select("book chapter verse text embedding")
-    .lean();
+  const fromFile = loadFromSnapshot(model, dims);
+  if (fromFile) {
+    cache = { model, dims, vectors: fromFile };
+    return cache.vectors;
+  }
 
-  cache = {
-    model,
-    dims,
-    vectors: rows.map((r) => ({
-      book: r.book,
-      chapter: r.chapter,
-      verse: r.verse,
-      text: r.text,
-      embedding: r.embedding,
-    })),
-  };
+  const vectors: LoadedVector[] = [];
+  let after: unknown = null;
+
+  for (;;) {
+    const filter: Record<string, unknown> = { version: "kjv", embeddingModel: model, dims };
+    if (after) filter._id = { $gt: after };
+
+    let page: Array<Record<string, any>> | null = null;
+    let lastError: unknown;
+    for (let attempt = 0; attempt < LOAD_ATTEMPTS; attempt++) {
+      try {
+        page = await VerseEmbedding.find(filter)
+          .select("book chapter verse text embedding")
+          .sort({ _id: 1 })
+          .limit(LOAD_PAGE)
+          .lean();
+        lastError = undefined;
+        break;
+      } catch (err) {
+        lastError = err;
+        if (attempt < LOAD_ATTEMPTS - 1) {
+          await new Promise((resolve) => setTimeout(resolve, LOAD_BACKOFF_MS * 2 ** attempt));
+        }
+      }
+    }
+    if (lastError) throw lastError;
+    if (!page || page.length === 0) break;
+
+    for (const row of page) {
+      vectors.push({
+        book: row.book,
+        chapter: row.chapter,
+        verse: row.verse,
+        text: row.text,
+        embedding: row.embedding,
+      });
+    }
+    after = page[page.length - 1]._id;
+    if (page.length < LOAD_PAGE) break;
+  }
+
+  cache = { model, dims, vectors };
   return cache.vectors;
 }
 

@@ -31,3 +31,8 @@ duplicate-churches-removed-*.json
 judge*.json
 quote-sample-*.json
 judge-thematic*.json
+
+# Generated verse-embedding snapshot (~48 MB). A pure function of kjv.json and
+# the model name, rebuilt with `pnpm snapshot:verses`, so it is never committed.
+apps/server/src/modules/bible/data/kjv-embeddings.bin
+apps/server/src/modules/bible/data/kjv-embeddings.json
