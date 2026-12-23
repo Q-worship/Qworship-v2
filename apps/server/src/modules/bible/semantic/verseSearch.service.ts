@@ -43,7 +43,11 @@ interface LoadedVector {
   chapter: number;
   verse: number;
   text: string;
-  embedding: number[];
+  /**
+   * ArrayLike so a snapshot row can be a Float32Array VIEW over one shared
+   * buffer, while a Mongo row stays a plain array.
+   */
+  embedding: ArrayLike<number>;
 }
 
 let cache: { model: string; dims: number; vectors: LoadedVector[] } | null = null;
@@ -105,10 +109,16 @@ function loadFromSnapshot(model: string, dims: number): LoadedVector[] | null {
       chapter: verse.chapter,
       verse: verse.verse,
       text: verse.text,
-      // A plain array rather than a subarray view: scoring reads these
-      // millions of times and a typed-array view is not faster here, while
-      // holding one keeps the whole 48 MB buffer alive behind every row.
-      embedding: Array.from(snapshot.vectors.subarray(i * dims, (i + 1) * dims)),
+      // A VIEW over the snapshot's one buffer, not a copy.
+      //
+      // This was a copy first, on the reasoning that a view would keep the
+      // whole 48 MB buffer alive behind every row. That was wrong in the way
+      // that matters: the buffer is SHARED, so 31,103 views cost 48 MB
+      // between them, while 31,103 plain arrays store every float as a 64-bit
+      // double -- 95 MB, plus per-array overhead, plus eighteen seconds spent
+      // converting. The replay was killed for running the machine out of
+      // memory before it produced a single number.
+      embedding: snapshot.vectors.subarray(i * dims, (i + 1) * dims),
     };
   }
   console.log(`[VerseSearch] Loaded ${loaded.length.toLocaleString()} vectors from the local snapshot.`);

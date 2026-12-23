@@ -102,8 +102,12 @@ export async function embedOne(text: string): Promise<number[]> {
  * to query: 31,103 vectors of 384 numbers is ~12M multiply-adds, tens of
  * milliseconds. Fine for a typed search; too slow to run against every window
  * of speech, which is what a vector index would be for.
+ *
+ * Takes ArrayLike rather than number[] so a Float32Array view can be scored
+ * directly. That is not a detail: see verseSearch.service.ts for what copying
+ * these into plain arrays cost.
  */
-export function cosineSimilarity(a: number[], b: number[]): number {
+export function cosineSimilarity(a: ArrayLike<number>, b: ArrayLike<number>): number {
   if (a.length !== b.length || a.length === 0) return 0;
   let dot = 0;
   let normA = 0;
