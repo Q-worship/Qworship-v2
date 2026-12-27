@@ -23,8 +23,10 @@ import {
  * words, because a quotation is a run of words in order. A theme is not: a
  * preacher takes a minute to establish what he is talking about, and twenty
  * words of it is one sentence that could be about anything. So this reads a
- * much wider window and advances it per utterance rather than per partial —
- * which also keeps the cost sane, since every window is an embedding.
+ * much wider window, and advances it by a fixed STRIDE of new words rather
+ * than on every utterance — see THEMATIC_STRIDE_WORDS, which is what makes the
+ * tracker's streak gate mean anything. That also keeps the cost sane, since
+ * every evaluation is an embedding.
  *
  * NOTHING HERE PROJECTS, and nothing here can. It returns suggestions; the
  * operator confirms one, and confirmation goes through the same path a
@@ -34,17 +36,101 @@ import {
 /**
  * Words of speech considered at once.
  *
- * Roughly a minute of preaching. Wide enough that a theme has been
- * established rather than glanced at, narrow enough that the window still
- * moves with the sermon instead of averaging the whole of it.
+ * About twenty seconds of preaching. It was 120 -- "roughly a minute" -- on
+ * the reasoning that a theme needs that long to be established. The live test
+ * on 2026-12-23 showed what the extra length cost, and the mechanism is worth
+ * stating because it is counter-intuitive: a LONGER window retrieves WORSE.
+ *
+ * An embedding of a window is its average meaning. `embedding.service.ts`
+ * records Philippians 4:6 scoring 0.44 for the query "worry and anxiety" --
+ * three words, all of them about the subject. Spread the same signal across
+ * 120 words of birds, flowers, money and a diagnosis and the subject is a
+ * fraction of the vector, while the devotional register that runs through
+ * every sentence is most of it. Measured: the same anxiety sermon put
+ * Philippians 4:6 at rank 35 on a 120-word window and rank 2 on a 45-word one.
+ *
+ * It also halves time-to-first-suggestion -- 48 words against 96 on a real
+ * forgiveness sermon, with the same correct verse -- and latency is what the
+ * first operator to use this complained about.
+ *
+ * The cost is real and was measured before this was changed: ~50% more
+ * suggestions (19.59 per 1,000 words against 13.01) and 1.75x the embeddings
+ * per word, which lands on the hours model. `pnpm measure:thematic --window N
+ * --stride N --held N` is how to re-cost a different choice.
  */
-export const THEMATIC_WINDOW_WORDS = 120;
+export const THEMATIC_WINDOW_WORDS = 45;
+
+/**
+ * New words required before the window is scored again.
+ *
+ * THIS IS WHAT MAKES `minWindowsHeld` MEAN ANYTHING, and it was missing. The
+ * engine first advanced its window once per utterance, and the corpus replay
+ * on 2026-12-23 showed what that cost: segments average ~11.5 words, so
+ * consecutive 120-word windows shared ~90% of their text, "three consecutive
+ * windows" was ~35 words of new speech on 85 carried over, and 75.2% of all
+ * suggestions surfaced at exactly the three-window minimum. A streak gate over
+ * a window that barely moves measures the window's own autocorrelation, not
+ * whether the preacher stayed on a subject.
+ *
+ * At 20 against a 45-word window, consecutive windows overlap by 56% —
+ * deliberately, so a theme survives one digression, which is the same reason
+ * `forgetAfterMisses` is 1 — and two windows is ~40 words of fresh speech,
+ * which is what the gate now asks for. See THEMATIC_WINDOW_WORDS for why both
+ * numbers came down together, and `minWindowsHeld` for why the gate is two.
+ *
+ * Every evaluation is an embedding plus a scan of 31,103 vectors, so the
+ * stride is also the cost dial: one evaluation per 34 words of speech, and
+ * cost lands on the hours model.
+ */
+export const THEMATIC_STRIDE_WORDS = 20;
+
+/**
+ * Above this nearest-verse similarity, the window is IGNORED entirely.
+ *
+ * A CEILING, which is the opposite of what this engine was built with and is
+ * the single most important thing measured about it. The register problem --
+ * thanksgiving and praise formulae topping every corpus run, corroborated by
+ * what the preacher actually cited 0% of the time -- was never a retrieval
+ * failure. When somebody says "we thank you Lord, we praise your holy name",
+ * the genuinely nearest verse IS 1 Thessalonians 1:2, and the engine was
+ * right. Being semantically nearest to what was just said is simply not the
+ * same as being worth suggesting.
+ *
+ * Measured over four scripts, the separation is clean and there is no overlap:
+ *
+ *     worship / prayer register   top1 0.702 - 0.765   (all 6 windows)
+ *     forgiveness teaching        top1 0.401 - 0.615
+ *     anxiety teaching            top1 0.365 - 0.598
+ *
+ * So the bands mean something real:
+ *
+ *   - VERY HIGH similarity: the speaker is more or less saying the verse --
+ *     reading it, praying it, or reciting the same devotional phrases. A
+ *     suggestion here is a mirror, not a contribution. Verbatim reading is
+ *     quote mode's question and it answers it far better, from word overlap.
+ *   - MODERATE: the speaker is DISCUSSING something the verse is about. This
+ *     is the only band this engine has any business in.
+ *   - LOW: nothing to say.
+ *
+ * Note what this does NOT do: it never silences a verse for scoring well. It
+ * silences a WINDOW, because "is the speaker reciting or teaching" is a
+ * property of the speech, not of any candidate. Filtering individual
+ * candidates above the ceiling would be worse than useless -- it would drop
+ * the thanksgiving verses and promote whatever random verse sat below them.
+ *
+ * 0.66 sits between the two measured ranges. It is deliberately nearer the
+ * generic end, because wrongly silencing a real subject costs a suggestion
+ * while wrongly admitting prayer costs the panel's credibility.
+ */
+export const THEMATIC_MAX_WINDOW_SCORE = 0.66;
 
 /** Candidates fetched per window, before the tracker filters them. */
 const SEARCH_LIMIT = 10;
 
 export interface ThematicEngineOptions extends TrackerOptions {
   windowWords?: number;
+  strideWords?: number;
+  maxWindowScore?: number;
   /** Injectable so a replay can score 587 sermons without a live search. */
   search?: (query: string, limit: number) => Promise<RankedCandidate[]>;
 }
@@ -63,12 +149,29 @@ const defaultSearch = async (query: string, limit: number): Promise<RankedCandid
 export class ThematicEngine {
   private readonly tracker: ThematicTracker;
   private readonly windowWords: number;
+  private readonly strideWords: number;
+  private readonly maxWindowScore: number;
   private readonly search: (query: string, limit: number) => Promise<RankedCandidate[]>;
   private words: string[] = [];
+  /** New words heard since the window was last scored. */
+  private sinceEval = 0;
+  /**
+   * What the last evaluation put on screen.
+   *
+   * Returned unchanged between evaluations, because the caller is asking
+   * "what should be on screen NOW" and the answer between strides is "the same
+   * as a moment ago". Returning [] would blink the panel off and on every few
+   * seconds, which reads as a fault.
+   */
+  private current: ThematicSuggestion[] = [];
+  private evaluationCount = 0;
+  private skippedCount = 0;
 
-  constructor({ windowWords, search, ...trackerOptions }: ThematicEngineOptions = {}) {
+  constructor({ windowWords, strideWords, maxWindowScore, search, ...trackerOptions }: ThematicEngineOptions = {}) {
     this.tracker = new ThematicTracker(trackerOptions);
     this.windowWords = windowWords ?? THEMATIC_WINDOW_WORDS;
+    this.strideWords = Math.max(1, strideWords ?? THEMATIC_STRIDE_WORDS);
+    this.maxWindowScore = maxWindowScore ?? THEMATIC_MAX_WINDOW_SCORE;
     this.search = search ?? defaultSearch;
   }
 
@@ -76,6 +179,10 @@ export class ThematicEngine {
   reset(): void {
     this.tracker.reset();
     this.words = [];
+    this.sinceEval = 0;
+    this.current = [];
+    this.evaluationCount = 0;
+    this.skippedCount = 0;
   }
 
   /**
@@ -89,17 +196,52 @@ export class ThematicEngine {
     if (incoming.length === 0) return [];
 
     this.words = [...this.words, ...incoming].slice(-this.windowWords);
+    this.sinceEval += incoming.length;
     // Below about a third of a window there is not yet enough context for
     // "what is this about" to mean anything, and an early wrong answer is how
     // an operator learns to stop looking.
     if (this.words.length < this.windowWords / 3) return [];
+    // Not enough NEW speech to be a different question. See
+    // THEMATIC_STRIDE_WORDS -- scoring here anyway is what made the streak
+    // gate meaningless.
+    if (this.sinceEval < this.strideWords) return this.current;
 
+    this.sinceEval = 0;
+    this.evaluationCount += 1;
     const ranked = await this.search(this.words.join(" "), SEARCH_LIMIT);
-    return this.tracker.observe(ranked, now);
+
+    // Too close: the speaker is reciting rather than teaching. The window is
+    // SKIPPED, not observed -- the tracker never sees it, so no streak
+    // accumulates and, just as deliberately, none decays. A preacher who
+    // breaks into prayer in the middle of a point has not changed the subject,
+    // and should not lose the evidence built before it.
+    if (ranked.length > 0 && ranked[0].score > this.maxWindowScore) {
+      this.skippedCount += 1;
+      return this.current;
+    }
+
+    this.current = this.tracker.observe(ranked, now);
+    return this.current;
   }
 
   /** How many verses are currently building evidence. Diagnostics only. */
   get tracked(): number {
     return this.tracker.tracked;
+  }
+
+  /**
+   * How many times the window has actually been SCORED. Diagnostics only.
+   *
+   * Not the same as utterances observed, and that distinction is the whole
+   * point of the stride: a caller measuring cost or window count wants this
+   * number, not how many times it called `observeUtterance`.
+   */
+  get evaluations(): number {
+    return this.evaluationCount;
+  }
+
+  /** Windows ignored for being too close to the speech. Diagnostics only. */
+  get skipped(): number {
+    return this.skippedCount;
   }
 }
