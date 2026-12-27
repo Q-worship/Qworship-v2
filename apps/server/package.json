@@ -47,7 +47,8 @@
     "embed:kjv": "tsx src/scripts/embed-kjv.ts",
     "snapshot:verses": "tsx src/scripts/build-verse-snapshot.ts",
     "search:verses": "tsx src/scripts/search-verses.ts",
-    "measure:thematic": "tsx src/scripts/measure-thematic.ts"
+    "measure:thematic": "tsx src/scripts/measure-thematic.ts",
+    "tune:thematic": "tsx src/scripts/tune-thematic.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1020.0",

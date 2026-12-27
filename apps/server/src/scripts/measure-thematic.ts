@@ -42,6 +42,8 @@ dotenv.config();
  *
  *   pnpm --filter @qworship/server measure:thematic
  *   pnpm --filter @qworship/server measure:thematic --sermons 50 --out judge-thematic.json
+ *   pnpm --filter @qworship/server measure:thematic --no-quote   (drops the
+ *     also-quoted column to fit a smaller machine; see below)
  */
 
 const flagValue = (name: string) => {
@@ -65,6 +67,23 @@ interface Sample {
 async function run() {
   const sermonLimit = Number(flagValue("sermons") ?? 20);
   const outPath = flagValue("out");
+  /**
+   * The also-quoted comparison costs a second index: ~80 MB of shingles plus
+   * its own parse of kjv.json, on top of the 48 MB snapshot and the ONNX
+   * runtime. On a machine with little free memory that is the difference
+   * between a run and an OOM kill, and the rest of the numbers are still worth
+   * having without it.
+   */
+  const compareQuote = !process.argv.includes("--no-quote");
+  /**
+   * Overrides, so a candidate setting can be COSTED against the corpus without
+   * shipping it first. Every tuning change in this engine has traded accuracy
+   * against volume, and the trade is only visible here.
+   */
+  const windowWords = Number(flagValue("window") ?? 0);
+  const strideWords = Number(flagValue("stride") ?? 0);
+  const minWindowsHeld = Number(flagValue("held") ?? 0);
+  const maxWindowScore = Number(flagValue("ceiling") ?? 0);
 
   await connectDB();
 
@@ -86,10 +105,22 @@ async function run() {
     .limit(sermonLimit > 0 ? sermonLimit : 0)
     .lean();
 
-  console.log(`  replaying ${sermons.length} sermons (longest first)\n`);
-  await kjvQuoteIndex.ensureBuilt();
+  const overrides = [
+    windowWords ? `window ${windowWords}` : "",
+    strideWords ? `stride ${strideWords}` : "",
+    minWindowsHeld ? `held ${minWindowsHeld}` : "",
+    maxWindowScore ? `ceiling ${maxWindowScore}` : "",
+  ].filter(Boolean);
+  console.log(
+    `  replaying ${sermons.length} sermons (longest first)` +
+      `${compareQuote ? "" : ", without the quote-mode comparison"}` +
+      `${overrides.length ? `\n  OVERRIDES: ${overrides.join(", ")} (defaults otherwise)` : ""}\n`,
+  );
+  if (compareQuote) await kjvQuoteIndex.ensureBuilt();
 
-  let windows = 0;
+  let utterances = 0;
+  let evaluations = 0;
+  let skipped = 0;
   let totalWords = 0;
   let spoke = 0;
   const perSermon: number[] = [];
@@ -104,20 +135,27 @@ async function run() {
     const segments = sermon.segments ?? [];
     // What quote mode would have found, so "it only repeats the reading" can
     // be measured rather than assumed.
-    const quoted = new Set(
-      replaySermon(segments).map(
-        (s) => `${s.candidate.book} ${s.candidate.chapter}:${s.candidate.verse}`,
-      ),
-    );
+    const quoted = compareQuote
+      ? new Set(
+          replaySermon(segments).map(
+            (s) => `${s.candidate.book} ${s.candidate.chapter}:${s.candidate.verse}`,
+          ),
+        )
+      : new Set<string>();
 
-    const engine = new ThematicEngine();
+    const engine = new ThematicEngine({
+      ...(windowWords ? { windowWords } : {}),
+      ...(strideWords ? { strideWords } : {}),
+      ...(minWindowsHeld ? { minWindowsHeld } : {}),
+      ...(maxWindowScore ? { maxWindowScore } : {}),
+    });
     const suggestedHere = new Set<string>();
     let sermonCount = 0;
 
     for (const segment of segments) {
-      const at = segment.at ? new Date(segment.at).getTime() : windows * 5000;
+      const at = segment.at ? new Date(segment.at).getTime() : utterances * 5000;
       const out = await engine.observeUtterance(segment.text ?? "", at);
-      windows += 1;
+      utterances += 1;
       for (const suggestion of out) {
         const ref = `${suggestion.book} ${suggestion.chapter}:${suggestion.verse}`;
         // One sermon suggesting the same verse on consecutive windows is one
@@ -154,6 +192,11 @@ async function run() {
       }
     }
 
+    // The engine scores once per STRIDE of new words, not once per utterance,
+    // so the two are different numbers and the cheap one is not the one that
+    // matters. This line reported utterances as windows until 2026-12-23.
+    evaluations += engine.evaluations;
+    skipped += engine.skipped;
     totalWords += sermon.wordCount ?? 0;
     perSermon.push(sermonCount);
     if (sermonCount > 0) spoke += 1;
@@ -167,10 +210,17 @@ async function run() {
   console.log(`  per sermon           ${(total / (sermons.length || 1)).toFixed(1)} mean, ${median} median`);
   console.log(`  per 1,000 words      ${totalWords ? ((total / totalWords) * 1000).toFixed(2) : "—"}`);
   console.log(`  sermons that spoke   ${spoke} (${pct(spoke, sermons.length)}), silent ${sermons.length - spoke}`);
-  console.log(`  windows considered   ${windows.toLocaleString()}`);
+  console.log(`  utterances heard     ${utterances.toLocaleString()}`);
+  console.log(`  windows SCORED       ${evaluations.toLocaleString()}   <-- embeddings, i.e. the cost`);
   console.log(
-    `  ALSO QUOTED          ${overlapWithQuote} (${pct(overlapWithQuote, total)})` +
-      `   <-- high means it is repeating the reading quote mode already finds`,
+    `  windows IGNORED      ${skipped.toLocaleString()} (${pct(skipped, evaluations)})` +
+      `   <-- too close to the speech: reciting, not teaching`,
+  );
+  console.log(
+    compareQuote
+      ? `  ALSO QUOTED          ${overlapWithQuote} (${pct(overlapWithQuote, total)})` +
+          `   <-- high means it is repeating the reading quote mode already finds`
+      : `  ALSO QUOTED          not measured (--no-quote)`,
   );
 
   console.log(`\n  windows held when it surfaced`);
