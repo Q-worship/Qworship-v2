@@ -5,6 +5,7 @@ import { BibleService } from "./bible.service.js";
 import { FastBibleParser } from "./fast-bible-parser.js";
 import { isBibleVersionCode } from "./bible-translations.js";
 import { kjvQuoteIndex, normalizeQuoteText } from "./handsfreeBible/kjvQuoteIndex.js";
+import { ThematicEngine } from "./semantic/thematicEngine.js";
 import jwt from "jsonwebtoken";
 import type { IncomingMessage } from "http";
 import { getJwtSecret } from "../auth/auth.middleware.js";
@@ -621,6 +622,87 @@ export function setupAudioSocket(server: Server) {
       quoteRecentWords = [...quoteRecentWords, ...normalizeQuoteText(finalText)].slice(-QUOTE_HISTORY_WORDS);
     };
 
+    // ── CONTEXTUAL MODE ───────────────────────────────────────────────────
+    //
+    // The second engine. Quote mode asks "is he READING this verse" from word
+    // overlap; this asks "what is relevant to what he is DISCUSSING" from
+    // meaning, and answers far less often. A separate message type, because
+    // the client must be able to tell them apart: a verbatim pill says "he is
+    // reading this", a contextual one only says "related", and an operator who
+    // cannot see which is which will trust neither.
+    //
+    // A TOGGLED MODE reached by voice, exactly as quote mode is -- the
+    // decision recorded in docs/CONTEXTUAL_SCRIPTURE_SUGGESTIONS.md after the
+    // typed topical search was built and reverted.
+    //
+    // NOTHING HERE PROJECTS. It sends candidates; the operator confirms one,
+    // and confirmation goes down the same path a confirmed quote takes.
+    let contextualModeEnabled = false;
+    let contextualEngine: ThematicEngine | null = null;
+    let contextualSequence = 0;
+    /** What was last sent, so the panel is not told the same thing twice. */
+    let contextualLastSent = "";
+
+    /**
+     * Feed one FINALISED utterance to the engine.
+     *
+     * Finals only, unlike quote mode. A partial is a few words of a sentence,
+     * and this engine reasons over roughly a minute of speech: a partial would
+     * add cost without changing the answer. It is also what the corpus replay
+     * measures, so live behaviour and measured behaviour stay the same thing.
+     *
+     * Deliberately not awaited. An evaluation is an embedding plus a scan of
+     * 31,103 vectors, and the audio socket must never wait on it. Re-entry is
+     * safe without a lock: `observeUtterance` resets its stride counter before
+     * it awaits, so an utterance arriving mid-search returns the current set
+     * instead of starting a second one.
+     */
+    const runContextual = (finalText: string) => {
+      const engine = contextualEngine;
+      if (!contextualModeEnabled || !engine) return;
+      // Counted before the call so the log can say whether THIS utterance
+      // crossed a stride or merely accumulated. Without it the engine is
+      // completely silent about its own progress, and the first live test
+      // could not tell "not enough speech yet" from "not wired up".
+      const scoredBefore = engine.evaluations;
+      void engine
+        .observeUtterance(finalText)
+        .then((suggestions) => {
+          if (engine.evaluations > scoredBefore) {
+            console.log(
+              `[Contextual] window ${engine.evaluations} scored; ` +
+                `${engine.tracked} verses building evidence; ` +
+                `${suggestions.length} ready to show` +
+                `${engine.evaluations < 3 ? " (needs 3 windows before anything can surface)" : ""}`,
+            );
+          }
+          // The operator may have left the mode while this was in flight.
+          if (!contextualModeEnabled || contextualEngine !== engine) return;
+          const key = suggestions.map((s) => `${s.book} ${s.chapter}:${s.verse}`).join("|");
+          // Send a change, including a change to nothing -- otherwise the
+          // panel keeps showing a theme the preacher has left. Resending an
+          // unchanged set every stride would restart its fade.
+          if (key === contextualLastSent) return;
+          contextualLastSent = key;
+          contextualSequence += 1;
+          ws.send(JSON.stringify({
+            type: "thematic_suggestions",
+            seq: contextualSequence,
+            matchedVersion: "kjv",
+            suggestions: suggestions.map((s) => ({
+              book: s.book,
+              chapter: s.chapter,
+              verse: s.verse,
+              text: s.text,
+              windowsHeld: s.windowsHeld,
+              heldMs: s.heldMs,
+            })),
+            serverDetectedAt: Date.now(),
+          }));
+        })
+        .catch((err) => console.error("[AudioSocket] Contextual suggestion failed", err));
+    };
+
     // Occurrence tracking handles partial/final replay for the whole utterance.
     // These short guards only collapse duplicate transport events; navigation
     // includes its starting context so legitimate consecutive commands remain valid.
@@ -680,6 +762,20 @@ export function setupAudioSocket(server: Server) {
     if (sermonRecorder) {
       transcriptionService.on("utterance_final", (text: string) => sermonRecorder.addUtterance(text));
     }
+    // CONTEXTUAL MODE reads the same event sermon capture does, and must be
+    // registered unconditionally -- `utteranceParts` only accumulates while
+    // something is listening, so a capture-less session would otherwise feed
+    // the engine nothing at all.
+    //
+    // NOT the "final" event, which was the first wiring and was wrong: that
+    // carries `recognitionText`, the last RECOGNITION_WINDOW_WORDS (24) of the
+    // utterance, windowed to keep command parsing constant-time. A 31-word
+    // sentence reached the engine as 24 words with the opening silently
+    // dropped, which is no way to feed something accumulating a 120-word
+    // window. `utterance_final` is the complete utterance, and is also the
+    // event SermonRecorder writes the stored segments from -- so the engine
+    // now sees live exactly what the corpus replay measured.
+    transcriptionService.on("utterance_final", (text: string) => runContextual(text));
     transcriptionService.on("speech_started", () => {
       // A new VAD turn gets a fresh occurrence namespace. Final/EOT callbacks
       // from the previous turn remain harmless because they retain their seen
@@ -1210,15 +1306,38 @@ export function setupAudioSocket(server: Server) {
             }
           }
 
-          // QUOTE MODE (trial)
+          // QUOTE MODE (trial) and CONTEXTUAL MODE
           if (msg.type === "set_hfb_sub_mode") {
             quoteModeEnabled = msg.mode === "quote";
             quoteRecentWords = [];
-            console.log(`[AudioSocket] HFB sub-mode: ${quoteModeEnabled ? "quote" : "reference"}`);
+            const wantsContextual = msg.mode === "contextual";
+            console.log(`[AudioSocket] HFB sub-mode: ${msg.mode === "quote" ? "quote" : wantsContextual ? "contextual" : "reference"}`);
             if (quoteModeEnabled) {
               kjvQuoteIndex.ensureBuilt().catch((err) =>
                 console.error("[AudioSocket] Failed to build KJV quote index", err),
               );
+            }
+            if (wantsContextual) {
+              // A fresh engine per entry to the mode: the evidence it has
+              // accumulated belongs to the stretch of speech the operator was
+              // listening to, and re-entering is a new question.
+              contextualEngine = new ThematicEngine();
+              contextualLastSent = "";
+              contextualModeEnabled = true;
+            } else if (contextualModeEnabled) {
+              contextualModeEnabled = false;
+              contextualEngine = null;
+              contextualLastSent = "";
+              // Tell the panel to clear, so leaving the mode does not leave a
+              // suggestion sitting there until its own fade.
+              contextualSequence += 1;
+              ws.send(JSON.stringify({
+                type: "thematic_suggestions",
+                seq: contextualSequence,
+                matchedVersion: "kjv",
+                suggestions: [],
+                serverDetectedAt: Date.now(),
+              }));
             }
           }
 
