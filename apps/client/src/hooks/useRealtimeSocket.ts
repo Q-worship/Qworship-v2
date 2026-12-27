@@ -103,6 +103,19 @@ interface RealtimeSocketProps {
     }>;
     serverDetectedAt?: number;
   }) => void;
+  /**
+   * CONTEXTUAL MODE: whether the engine is getting anywhere, with no claim
+   * about WHAT. `forming` is evidence held by the most promising verse that has
+   * not yet earned the screen, `needed` the gate it is counting towards, and
+   * `reciting` whether the last window was skipped for being too close to the
+   * speech. Separate from onThematicSuggestions on purpose: that drives the
+   * panel's dwell, this only says whether anything is happening.
+   */
+  onThematicProgress?: (data: {
+    forming: number;
+    needed: number;
+    reciting: boolean;
+  }) => void;
   onNavigation?: (
     commandType: string,
     direction: "next" | "previous" | undefined,
@@ -129,6 +142,7 @@ export const useRealtimeSocket = ({
   onNavigation,
   onVerseSuggestion,
   onThematicSuggestions,
+  onThematicProgress,
 }: RealtimeSocketProps) => {
   const socketRef = useRef<WebSocket | null>(null);
   const pendingAudioRef = useRef<Int16Array[]>([]);
@@ -158,6 +172,7 @@ export const useRealtimeSocket = ({
     onNavigation,
     onVerseSuggestion,
     onThematicSuggestions,
+    onThematicProgress,
   });
 
   // Update refs on every render
@@ -178,6 +193,7 @@ export const useRealtimeSocket = ({
       onNavigation,
       onVerseSuggestion,
       onThematicSuggestions,
+      onThematicProgress,
     };
   });
 
@@ -288,6 +304,9 @@ export const useRealtimeSocket = ({
           // from.
           case "thematic_suggestions":
             cb.onThematicSuggestions?.(data);
+            break;
+          case "thematic_progress":
+            cb.onThematicProgress?.(data);
             break;
           // The three allowance notices, in the order a church meets them:
           // running low, out but still running on grace, and stopped. They are

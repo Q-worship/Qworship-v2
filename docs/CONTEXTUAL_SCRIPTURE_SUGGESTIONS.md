@@ -1125,6 +1125,41 @@ theme should build a longer list (a scrollable set beneath the three live rows,
 say) is a product decision and was explicitly not taken. *Settled in this
 discussion* argues for three on the live panel and that reasoning still holds.
 
+## Saying which silence it is (2026-12-27)
+
+The panel looked identical whether the engine was working on something or
+switched off, and with agreement needed before it may speak there is a stretch
+where it is genuinely working and had nothing to say about that. It now
+distinguishes three silences: it has nothing, it is getting somewhere, and it is
+deliberately not listening because the speaker is reciting rather than teaching.
+
+**It does NOT name the subject, and that half of the original idea cannot be
+built honestly.** There is no theme in this engine — no taxonomy, no subject
+detection; it retrieves verses and counts agreement between them, and the
+hierarchy that would give real theme names is the deferred piece of the design.
+The nearest nameable thing is the passage leading BEFORE the gate, which is
+precisely what the gate exists to suppress: on real sermons that leader is
+routinely a census line (Numbers 2:11) or a thanksgiving formula. A panel
+announcing "finding scriptures about Numbers 2" would be worse than silence —
+broken AND wrong — and would spend the credibility the quiet is buying. How
+CLOSE the engine is can be said honestly; what it is close to cannot.
+
+So `ThematicTracker.forming` returns a bare number and deliberately not the
+candidate, and the panel draws it as segments towards the gate rather than a
+percentage: the evidence is a small count and a percentage would imply a
+precision it does not have.
+
+`thematic_progress` is its own message type, not a field on
+`thematic_suggestions`. That message drives the minimum dwell, and a progress
+tick every stride would churn it. Sent on change only.
+
+**One tension worth knowing.** Since agreement surfaces a confident subject on
+the FIRST window, the "following the subject" state mostly appears on the
+lone-verse path — the case where the engine is LEAST sure. There is a mild
+irony in reassuring the operator most loudly when confidence is lowest. Judged
+net positive, because "working on it" beats "apparently dead", but it is not
+free of that tension.
+
 ## Picking this back up
 
 ### Answer these first

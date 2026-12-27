@@ -302,6 +302,49 @@ console.log('');
   check('and says how long it has held', c[0].heldMs === 10000, String(c[0].heldMs));
 }
 
+// ── Progress: honest about activity, silent about the subject ───────────────
+//
+// These exist because an empty panel could not be told apart from a dead one,
+// and the engine needs agreement before it may speak at all.
+{
+  const lone: RankedCandidate = {
+    book: 'Habakkuk', chapter: 2, verse: 4, score: 0.45,
+    text: 'Behold, his soul which is lifted up is not upright in him: but the just shall live by his faith',
+  };
+  const { search } = stubSearch([lone]);
+  const engine = new ThematicEngine({ search });
+
+  check('nothing is forming before the first window', engine.progress.forming === 0);
+  await engine.observeUtterance(sentence(60), 0);
+  const p1 = engine.progress;
+  check(
+    'one window of a lone verse is visible as progress, not as a suggestion',
+    p1.forming === 1 && p1.needed === 3,
+    `forming ${p1.forming} of ${p1.needed}`,
+  );
+  check('and it is not reciting', p1.reciting === false);
+
+  await engine.observeUtterance(sentence(THEMATIC_STRIDE_WORDS), 5000);
+  check('progress advances with the evidence', engine.progress.forming === 2, String(engine.progress.forming));
+
+  const out = await engine.observeUtterance(sentence(THEMATIC_STRIDE_WORDS), 10000);
+  check('and once it has spoken, nothing is still forming', out.length === 1 && engine.progress.forming === 0,
+    `${out.length} shown, forming ${engine.progress.forming}`);
+}
+{
+  // A window above the ceiling reports itself as reciting, which is the
+  // silence most likely to be mistaken for a fault.
+  const reciting: RankedCandidate = {
+    book: 'Psalms', chapter: 106, verse: 1, score: 0.75,
+    text: 'Praise ye the LORD. O give thanks unto the LORD, for he is good: for his mercy endureth for ever',
+  };
+  const { search } = stubSearch([reciting]);
+  const engine = new ThematicEngine({ search });
+  await engine.observeUtterance(sentence(60), 0);
+  check('a skipped window says so', engine.progress.reciting === true);
+  check('and nothing accumulated from it', engine.progress.forming === 0, String(engine.progress.forming));
+}
+
 // ── Reset is a new sermon ───────────────────────────────────────────────────
 {
   const { search } = stubSearch([forgiveness]);

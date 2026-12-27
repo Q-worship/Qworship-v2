@@ -166,6 +166,7 @@ export class ThematicEngine {
   private current: ThematicSuggestion[] = [];
   private evaluationCount = 0;
   private skippedCount = 0;
+  private lastWindowSkipped = false;
 
   constructor({ windowWords, strideWords, maxWindowScore, search, ...trackerOptions }: ThematicEngineOptions = {}) {
     this.tracker = new ThematicTracker(trackerOptions);
@@ -183,6 +184,7 @@ export class ThematicEngine {
     this.current = [];
     this.evaluationCount = 0;
     this.skippedCount = 0;
+    this.lastWindowSkipped = false;
   }
 
   /**
@@ -217,8 +219,10 @@ export class ThematicEngine {
     // and should not lose the evidence built before it.
     if (ranked.length > 0 && ranked[0].score > this.maxWindowScore) {
       this.skippedCount += 1;
+      this.lastWindowSkipped = true;
       return this.current;
     }
+    this.lastWindowSkipped = false;
 
     this.current = this.tracker.observe(ranked, now);
     return this.current;
@@ -243,5 +247,22 @@ export class ThematicEngine {
   /** Windows ignored for being too close to the speech. Diagnostics only. */
   get skipped(): number {
     return this.skippedCount;
+  }
+
+  /**
+   * What the panel can honestly say between silence and a suggestion.
+   *
+   * `forming` is how much evidence the most promising unqualified verse holds,
+   * `needed` the gate, and `reciting` whether the LAST window was skipped for
+   * being too close to the speech. Together they let an operator tell "working
+   * on it" and "deliberately quiet, this is prayer" apart from "apparently
+   * dead", which the panel could not distinguish at all.
+   */
+  get progress(): { forming: number; needed: number; reciting: boolean } {
+    return {
+      forming: this.tracker.forming,
+      needed: this.tracker.evidenceNeeded,
+      reciting: this.lastWindowSkipped,
+    };
   }
 }

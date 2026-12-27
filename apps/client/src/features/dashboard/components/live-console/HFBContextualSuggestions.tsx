@@ -1,4 +1,4 @@
-import { Check, X, Sparkles } from "lucide-react";
+import { Check, X, Sparkles, Ear, Church } from "lucide-react";
 import { useHFBStore, type HFBContextualVerse } from "../../hooks/useHFBStore";
 
 /**
@@ -32,6 +32,23 @@ import { useHFBStore, type HFBContextualVerse } from "../../hooks/useHFBStore";
  *
  * NOTHING HERE PROJECTS. Project hands off to the same path a confirmed quote
  * takes.
+ *
+ * THE WAITING STATES EXIST BECAUSE SILENCE LOOKED LIKE A FAULT. The engine
+ * needs agreement across windows before it may speak, so there is a stretch
+ * where it is working and the panel had nothing to say about that — identical
+ * to the panel of an engine that is switched off. It now distinguishes three
+ * silences: it has nothing, it is getting somewhere, and it is deliberately
+ * not listening because the speaker is reciting rather than teaching.
+ *
+ * WHAT IT STILL WILL NOT SAY IS THE SUBJECT. There is no theme in this engine
+ * to name — no taxonomy, no subject detection; it retrieves verses and counts
+ * agreement between them. The nearest nameable thing is the passage leading
+ * before the gate, and that is precisely what the gate exists to suppress: on
+ * real sermons it is routinely a census line or a thanksgiving formula.
+ * "Finding scriptures about Numbers 2" would be worse than silence — broken
+ * AND wrong — and would spend the credibility the quiet is buying. How CLOSE
+ * the engine is can be said honestly; what it is close to cannot, until the
+ * hierarchy exists.
  */
 
 interface Props {
@@ -47,10 +64,42 @@ const held = (ms: number) => {
 
 export function HFBContextualSuggestions({ onProject, onDismiss }: Props) {
   const verses = useHFBStore((s) => s.hfbContextualVerses);
+  const progress = useHFBStore((s) => s.hfbContextualProgress);
 
-  // Silence is the normal answer for this engine, so it says so rather than
-  // leaving a blank space that reads as something being broken.
+  // Silence is the normal answer for this engine, so it says WHICH silence
+  // rather than leaving a blank space that reads as something being broken.
   if (verses.length === 0) {
+    if (progress.reciting) {
+      return (
+        <p className="flex items-center gap-1.5 text-[10px] text-gray-600 italic px-1">
+          <Church className="w-3 h-3 shrink-0 text-gray-600" />
+          Not listening — this sounds like prayer or praise
+        </p>
+      );
+    }
+    if (progress.forming > 0 && progress.needed > 0) {
+      return (
+        <div className="px-1">
+          <p className="flex items-center gap-1.5 text-[10px] text-[#A78BFA]/80 italic">
+            <Ear className="w-3 h-3 shrink-0 animate-pulse" />
+            Following the subject… finding related scripture
+          </p>
+          {/* How close, never to what. Segments rather than a percentage: the
+              evidence is a small count, and a percentage would imply a
+              precision it does not have. */}
+          <div className="mt-1 flex items-center gap-0.5" aria-hidden>
+            {Array.from({ length: progress.needed }).map((_, i) => (
+              <span
+                key={i}
+                className={`h-0.5 flex-1 rounded-full transition-colors ${
+                  i < progress.forming ? "bg-[#A78BFA]/70" : "bg-gray-800"
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+      );
+    }
     return (
       <p className="text-[10px] text-gray-700 italic px-1">
         Listening for themes… nothing related yet

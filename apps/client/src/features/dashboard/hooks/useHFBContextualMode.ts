@@ -3,6 +3,7 @@ import {
   useHFBStore,
   resolveHFBVerse,
   type HFBContextualVerse,
+  type HFBContextualProgress,
 } from "./useHFBStore";
 
 /**
@@ -155,12 +156,31 @@ export function useHFBContextualMode({ projectVerse }: UseHFBContextualModeParam
     show(verses);
   }, [show]);
 
+  /**
+   * Take an activity tick.
+   *
+   * Not subject to the dwell and never touching the suggestions: this says
+   * whether anything is happening, not what to show. Dropped when the panel
+   * already has rows, because the rows are the better answer.
+   */
+  const onServerProgress = useCallback((data: HFBContextualProgress) => {
+    if (!isContextualMode()) return;
+    useHFBStore.getState().setHfbContextualProgress({
+      forming: Number(data.forming) || 0,
+      needed: Number(data.needed) || 0,
+      reciting: !!data.reciting,
+    });
+  }, []);
+
   const dismissSuggestions = useCallback(() => {
     // An explicit dismissal is not subject to the dwell: the operator has
     // looked and decided, which is the whole thing the floor was protecting.
     clearDwellTimer();
     pendingRef.current = null;
     show([]);
+    // A dismissal also drops the activity line: the operator has looked and
+    // decided, and "working on it" immediately afterwards reads as nagging.
+    useHFBStore.getState().setHfbContextualProgress({ forming: 0, needed: 0, reciting: false });
   }, [show]);
 
   /**
@@ -184,5 +204,5 @@ export function useHFBContextualMode({ projectVerse }: UseHFBContextualModeParam
     projectVerse(verse.book, verse.chapter, verse.verse, text);
   }, [projectVerse, dismissSuggestions]);
 
-  return { onServerSuggestions, dismissSuggestions, projectSuggestion };
+  return { onServerSuggestions, onServerProgress, dismissSuggestions, projectSuggestion };
 }

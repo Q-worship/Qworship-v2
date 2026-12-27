@@ -383,4 +383,29 @@ export class ThematicTracker {
   get shownCount(): number {
     return this.shown.size;
   }
+
+  /**
+   * Evidence held by the most promising verse that has NOT yet earned the
+   * screen, so a caller can say "working on it" without naming anything.
+   *
+   * Deliberately a bare number and not the candidate. The verse leading before
+   * the gate is exactly what the gate exists to suppress -- on real sermons it
+   * is routinely a census line or a thanksgiving formula -- so naming it would
+   * spend the credibility the silence is buying. How CLOSE the engine is can be
+   * told honestly; what it is close to cannot, until there is a taxonomy.
+   */
+  get forming(): number {
+    let best = 0;
+    for (const streak of this.streaks.values()) {
+      if (streak.misses !== 0) continue;
+      if (streak.evidence >= this.options.minEvidence) continue;
+      best = Math.max(best, streak.evidence);
+    }
+    return best;
+  }
+
+  /** What `forming` is counting towards, so no caller hardcodes the gate. */
+  get evidenceNeeded(): number {
+    return this.options.minEvidence;
+  }
 }

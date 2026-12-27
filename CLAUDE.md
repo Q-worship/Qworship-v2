@@ -395,6 +395,15 @@ mode's question.
   knows when the preacher leaves it. **A CLEAR is exempt from the floor**: an
   empty set means the subject has moved, and holding that back showed verses
   about the previous subject for up to twenty seconds into the next one.
+- **The panel distinguishes three silences**, because an empty panel read as a
+  dead one while the engine needs agreement before it may speak: it has nothing,
+  it is getting somewhere (`forming` evidence, shown as segments towards the
+  gate), or it is deliberately not listening because the speaker is reciting.
+  Sent as its own `thematic_progress` message — it must NOT ride on
+  `thematic_suggestions`, which drives the dwell. **It never names the
+  subject**: there is no theme in this engine to name, and the passage leading
+  before the gate is exactly what the gate suppresses, so "finding scriptures
+  about Numbers 2" would be worse than silence.
 - **A sustained theme ROTATES, it does not accumulate.** `maxSuggestions` is 3
   and evidence is capped at `minEvidence`, so every qualifying verse sits at
   the same evidence and ordering falls to score: a fourth verse must OUTSCORE

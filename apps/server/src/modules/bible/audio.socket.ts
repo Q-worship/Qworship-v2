@@ -642,6 +642,8 @@ export function setupAudioSocket(server: Server) {
     let contextualSequence = 0;
     /** What was last sent, so the panel is not told the same thing twice. */
     let contextualLastSent = "";
+    /** Last progress state sent, so an unchanged one is not resent. */
+    let contextualLastProgress = "";
 
     /**
      * Feed one FINALISED utterance to the engine.
@@ -678,6 +680,23 @@ export function setupAudioSocket(server: Server) {
           }
           // The operator may have left the mode while this was in flight.
           if (!contextualModeEnabled || contextualEngine !== engine) return;
+          // Progress BEFORE suggestions, and on its own message type.
+          //
+          // It must not ride on `thematic_suggestions`: that message drives the
+          // panel's minimum dwell, and a progress tick arriving every stride
+          // would churn it. The two answer different questions -- what to show,
+          // and whether anything is happening at all.
+          //
+          // Sent on change only. Between strides nothing has moved, and a
+          // panel that re-renders on an unchanged state is just noise on the
+          // wire.
+          const progress = engine.progress;
+          const progressKey = `${progress.forming}/${progress.needed}:${progress.reciting}`;
+          if (progressKey !== contextualLastProgress) {
+            contextualLastProgress = progressKey;
+            ws.send(JSON.stringify({ type: "thematic_progress", ...progress }));
+          }
+
           const key = suggestions.map((s) => `${s.book} ${s.chapter}:${s.verse}`).join("|");
           // Send a change, including a change to nothing -- otherwise the
           // panel keeps showing a theme the preacher has left. Resending an
@@ -1323,11 +1342,13 @@ export function setupAudioSocket(server: Server) {
               // listening to, and re-entering is a new question.
               contextualEngine = new ThematicEngine();
               contextualLastSent = "";
+              contextualLastProgress = "";
               contextualModeEnabled = true;
             } else if (contextualModeEnabled) {
               contextualModeEnabled = false;
               contextualEngine = null;
               contextualLastSent = "";
+              contextualLastProgress = "";
               // Tell the panel to clear, so leaving the mode does not leave a
               // suggestion sitting there until its own fade.
               contextualSequence += 1;
