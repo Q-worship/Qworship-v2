@@ -81,6 +81,28 @@ interface RealtimeSocketProps {
     };
     serverDetectedAt?: number;
   }) => void;
+  /**
+   * CONTEXTUAL MODE: the thematic engine's ranked candidates, or an empty list
+   * when it has nothing — which is the normal answer and means "clear the
+   * panel", not "no message arrived". A separate callback from
+   * `onVerseSuggestion` because the two say different things: that one says
+   * the preacher is READING this verse, this one only says it is related.
+   */
+  onThematicSuggestions?: (data: {
+    seq: number;
+    matchedVersion: string;
+    suggestions: Array<{
+      book: string;
+      chapter: number;
+      verse: number;
+      text: string;
+      /** Consecutive windows of speech this verse has held near the top. */
+      windowsHeld: number;
+      /** How long it has been held, for "held 40s". Never a percentage. */
+      heldMs: number;
+    }>;
+    serverDetectedAt?: number;
+  }) => void;
   onNavigation?: (
     commandType: string,
     direction: "next" | "previous" | undefined,
@@ -106,6 +128,7 @@ export const useRealtimeSocket = ({
   onAllowance,
   onNavigation,
   onVerseSuggestion,
+  onThematicSuggestions,
 }: RealtimeSocketProps) => {
   const socketRef = useRef<WebSocket | null>(null);
   const pendingAudioRef = useRef<Int16Array[]>([]);
@@ -134,6 +157,7 @@ export const useRealtimeSocket = ({
   onAllowance,
     onNavigation,
     onVerseSuggestion,
+    onThematicSuggestions,
   });
 
   // Update refs on every render
@@ -153,6 +177,7 @@ export const useRealtimeSocket = ({
   onAllowance,
       onNavigation,
       onVerseSuggestion,
+      onThematicSuggestions,
     };
   });
 
@@ -256,6 +281,13 @@ export const useRealtimeSocket = ({
             break;
           case "verse_suggestion":
             cb.onVerseSuggestion?.(data);
+            break;
+          // CONTEXTUAL MODE. An empty `suggestions` is meaningful: the engine
+          // has nothing, or the operator has left the mode, and the panel
+          // should clear rather than hold a theme the preacher has moved on
+          // from.
+          case "thematic_suggestions":
+            cb.onThematicSuggestions?.(data);
             break;
           // The three allowance notices, in the order a church meets them:
           // running low, out but still running on grace, and stopped. They are
@@ -436,8 +468,14 @@ export const useRealtimeSocket = ({
     }
   }, []);
 
-  /** QUOTE MODE (trial): tell the server whether to run the KJV quote matcher. */
-  const setHfbSubMode = useCallback((mode: "reference" | "quote") => {
+  /**
+   * Tell the server which hands-free sub-mode to run.
+   *
+   * "quote" runs the verbatim KJV matcher, "contextual" runs the thematic
+   * engine, "reference" runs neither. They are mutually exclusive on the
+   * server because they are one panel to the operator.
+   */
+  const setHfbSubMode = useCallback((mode: "reference" | "quote" | "contextual") => {
     const message = JSON.stringify({ type: "set_hfb_sub_mode", mode });
     if (socketRef.current?.readyState === WebSocket.OPEN) {
       socketRef.current.send(message);

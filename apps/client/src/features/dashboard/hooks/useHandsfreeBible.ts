@@ -22,6 +22,7 @@ import {
 import { parseBibleVersionCommand } from "../data/bibleTranslations";
 import { useBibleRAMCache } from "./useBibleRAMCache";
 import { useHFBQuoteMode } from "./useHFBQuoteMode"; // QUOTE MODE (trial)
+import { useHFBContextualMode } from "./useHFBContextualMode"; // CONTEXTUAL MODE
 import { db } from "@/lib/db";
 import { useUpgradePrompt } from "@/components/upgrade/UpgradeContext";
 import { useCapabilities } from "@/hooks/useCapabilities";
@@ -1106,6 +1107,18 @@ export const useHandsfreeBible = ({
     },
   });
 
+  // CONTEXTUAL MODE: the thematic engine's candidates, projected through the
+  // same path for the same reason.
+  const contextualMode = useHFBContextualMode({
+    projectVerse: (book, chapter, verse, text) => {
+      const versionKey = selectedBibleVersionRef.current.toLowerCase();
+      handleBibleMatch({
+        commandType: "contextual_confirm",
+        result: { book, chapter, verses: [{ verse, text, [versionKey]: text }] },
+      });
+    },
+  });
+
   const {
     connect,
     disconnect,
@@ -1121,9 +1134,12 @@ export const useHandsfreeBible = ({
       console.info("[HFB] Socket connected/reconnected — resetting sequence and server clock tracking");
       lastServerProjectionSequenceRef.current = 0;
       lastServerProjectionAtRef.current = 0;
-      sendHfbSubModeToServer(useHFBStore.getState().hfbSubMode); // QUOTE MODE (trial)
+      // Re-announce the sub-mode: a reconnected server knows nothing of it,
+      // and a silent engine looks identical to one with nothing to say.
+      sendHfbSubModeToServer(useHFBStore.getState().hfbSubMode);
     },
     onVerseSuggestion: quoteMode.onServerSuggestion, // QUOTE MODE (trial)
+    onThematicSuggestions: contextualMode.onServerSuggestions, // CONTEXTUAL MODE
     onBibleMatch: (data: any) => {
       resetInactivityTimer();
       handleBibleMatch(data);
@@ -1426,7 +1442,9 @@ export const useHandsfreeBible = ({
     },
   });
 
-  // QUOTE MODE (trial): keep the server's matcher in step with the toggle.
+  // Keep the server's engines in step with the toggle. One message covers
+  // both: quote and contextual are mutually exclusive on the server because
+  // they are one panel to the operator.
   const hfbSubMode = useHFBStore((s) => s.hfbSubMode);
   useEffect(() => {
     sendHfbSubModeToServer(hfbSubMode);
@@ -1760,6 +1778,9 @@ export const useHandsfreeBible = ({
     // QUOTE MODE (trial)
     confirmQuoteSuggestion: quoteMode.confirmSuggestion,
     dismissQuoteSuggestion: quoteMode.dismissSuggestion,
+    // CONTEXTUAL MODE
+    projectContextualSuggestion: contextualMode.projectSuggestion,
+    dismissContextualSuggestions: contextualMode.dismissSuggestions,
   };
 };
 
