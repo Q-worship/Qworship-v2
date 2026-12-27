@@ -3,12 +3,26 @@
 2026-12-14 · Adams Kabir
 
 A design discussion about expanding Live Console quote mode from verbatim quote
-detection to contextual, thematic scripture suggestion. Nothing is built; this
-records the thinking so it can be picked up.
+detection to contextual, thematic scripture suggestion. It began as a design
+record with nothing built; the engine and its measurement harness now exist.
+See *First measurement of the thematic engine (2026-12-23)* for what the
+corpus says about it, which is the most important thing in this file.
 
 ## Where this stands
 
-The engine is still at the design stage. The capture it depends on is built.
+**The engine is built, wired to the Live Console, measured twice, and still
+not shippable.** The first replay over real preaching (2026-12-23) found it
+suggesting ~30 verses per 1,000 words — some 360 across an ordinary sermon — mostly thanksgiving and
+praise formulae matched to ordinary devotional register, with 0-11%
+corroboration against what the preacher actually cited. A stride fix the same
+day cut that to 4.30 per 1,000 words — seven times better, and still about
+fifty suggestions in a 90-minute sermon. A hubness suppression built alongside
+it was measured and REMOVED for making retrieval worse while leaving the
+failure in place. The three dated sections at the end of this file have the
+numbers and the reasoning; the design discussion below is what it was built
+from, and most of it still stands.
+
+The capture it depends on is built.
 
 The first write-up parked this on one finding — that Q-worship stores no
 transcript text anywhere — and **that finding was wrong**: transcripts have
@@ -75,7 +89,9 @@ constantly gets ignored however often it is right), concentration in the top
 verses (fame-matching rather than hearing a reading — the same failure the
 thematic design plans to suppress), then corroboration by spoken citation.
 
-**Next:** run it, then judge a sample.
+**Next:** run it, then judge a sample. (The THEMATIC engine has since been
+measured — see the 2026-12-23 section. Quote mode's own run is still
+outstanding.)
 
 ## Quote mode today
 
@@ -471,6 +487,644 @@ something already running rather than a decision ahead:
   version. What shipped is on-by-default for everybody, which is the opposite
   end of that scale.
 
+## First measurement of the thematic engine (2026-12-23)
+
+`pnpm measure:thematic` replayed the engine over the 20 longest stored sermons:
+**15,920 suggestions across 530,305 words and 42,036 windows**, in 6,232s. This
+is the first time the engine has been pointed at real preaching, and it is not
+shippable as tuned. The numbers, in the order the script's own header asks for
+them:
+
+```
+  per sermon           796.0 mean, 792 median
+  per 1,000 words      30.02
+  sermons that spoke   20 (100.0%), silent 0
+  windows held when it surfaced:  3 -> 75.2%   4 -> 13.7%   5 -> 5.7%   6+ -> 5.3%
+  7,392 distinct verses; the top 10 are 1.2% of all suggestions
+```
+
+Counts are de-duplicated per sermon (`suggestedHere`), so 796 is 796 DISTINCT
+verses in one sermon, not one pill staying up.
+
+**Volume, and it is uniform.** 796 mean against 792 median means every sermon
+does this; no outlier is carrying the average. Zero sermons were silent, where
+the harness treats some silence as the correct answer. These were the longest
+sermons (26,515 words average, so the merged row flagged above is probably
+among them), so the length-independent figure is the one to hold: **30.02 per
+1,000 words**, or roughly 360 suggestions across an ordinary 90-minute sermon.
+The bar in the harness header is three or four an hour, and thirty is the
+number it calls wallpaper.
+
+**`minWindowsHeld` is a formality, not a gate.** 75.2% of suggestions surfaced
+at exactly the three-window minimum and 94.6% by five. The cause is
+arithmetic, not a mistuned dial: segments average ~11.5 words
+(2,310,747 words / 201,379 segments) against a 120-word window, so consecutive
+windows share ~90% of their text and three windows is ~35 words of NEW speech
+on 85 carried over. The comment at `TRACKER_DEFAULTS.minWindowsHeld` reads
+"roughly half a minute of the same subject"; it is closer to three sentences.
+A streak gate over a window that advances per utterance measures the window's
+autocorrelation, not subject persistence. Raising the threshold does not fix
+this — **the window has to advance by a fixed stride of new words** (~40-60)
+for "held N windows" to mean what the design says it means.
+
+**It is NOT fame-matching. It is register-matching, which the design did not
+anticipate.** *It is a DAG, not a tree — and famous verses will dominate*
+expects concentration; the top 10 are **1.2%** of all suggestions and 7,392
+distinct verses is 24% of the KJV. Concentration is the opposite of the
+problem. What tops the list instead is one family:
+
+      20   1 Thessalonians 1:2      19   Psalms 66:8        18   Philemon 1:4
+      20   Psalms 106:47            19   Galatians 1:9      18   Colossians 3:16
+      19   Philippians 1:27         19   1 Chronicles 16:35 18   Psalms 149:1
+      19   Philippians 1:19         18   Isaiah 8:10        18   2 Thess 1:3
+
+Thanksgiving, praise and prayer formulae. A preacher in ordinary devotional
+register — "we thank God", "let us praise Him", "we pray" — is matched to
+verses that are near EVERYTHING devotional. Corroboration against the
+references the sermon actually cited is 0-11%, and 0.0% for most rows.
+
+**The cause is a requirement that was never built.** There is no IDF or
+over-connectedness suppression anywhere in `modules/bible/semantic/` — grep for
+`idf|MAX_DF|docFreq` returns nothing, while quote mode has carried
+`MAX_DF = 200` since it shipped. *How they combine* lists this as requirement
+3, reusing quote mode's own idea, and the thematic path does not have it.
+Embedding similarity gives no equivalent for free: a verse near everything
+stays near everything. The analogue of `MAX_DF` here is a verse's MEAN
+similarity across many unrelated windows, computable offline from the snapshot
+once, and it would demote the whole thanksgiving family at a stroke.
+
+**What this run cannot say.** It was run `--no-quote` (see below), so ALSO
+QUOTED is unmeasured and "it only repeats the reading" is still formally open
+— though 0% corroboration makes it unlikely to be the headline. Precision
+still needs a person: `--sample N --out <file>` writes the judging file.
+
+**Reading the harness itself.** `--no-quote` was added on the day because the
+also-quoted comparison costs a second index — ~80 MB of shingles plus its own
+parse of `kjv.json`, on top of the 48 MB snapshot and the ONNX runtime — which
+is the difference between a run and an OOM kill on a small machine. The
+progress line is a `\r` rewrite with no newline, so a log watcher sees nothing
+until the final block.
+
+### So the next two changes are structural
+
+Neither is a threshold:
+
+- **Advance the window by a fixed stride of new words**, not per utterance, so
+  the streak gate measures fresh speech.
+- **Build the over-connectedness suppression** the design already specified,
+  offline from the existing snapshot.
+
+Only then is it worth judging a sample, because a sample of the current output
+would mostly be judging the thanksgiving family.
+
+## The stride fix, and a suppression that did not work (2026-12-23)
+
+Both changes in this section were made the same day as the measurement above
+and re-measured against the same 20 sermons. One worked, one did not, and the
+one that did not is written up at length because it is the more useful of the
+two to know about.
+
+### The stride: 7x fewer suggestions, and the gate now means something
+
+`THEMATIC_STRIDE_WORDS = 45`. The engine scores its window only once that many
+NEW words have arrived, instead of on every utterance. Between strides
+`observeUtterance` returns the set already on screen, so the panel holds rather
+than blinking.
+
+```
+                        before      after
+  suggestions            15,920      2,279
+  per sermon              796.0      114.0  mean
+                            792         99  median
+  per 1,000 words         30.02       4.30
+  distinct verses          7,392      1,522
+  top 10 share              1.2%       5.4%
+  windows scored           42,036    ~11,800
+```
+
+Seven times fewer, for a quarter of the embedding cost. That is the single
+biggest defect in the engine closed.
+
+**Read the held-distribution carefully, because it moved the WRONG WAY and
+that needs saying.** 97.9% of suggestions now surface at exactly the
+three-window minimum, against 75.2% before. That is not the fat tail a working
+confidence signal would produce. The charitable reading is the correct one:
+three windows is now ~135 words of fresh speech, about a minute, so REACHING
+three is meaningful where it used to be automatic — and few verses survive a
+fourth because subjects genuinely shift. But nobody should claim the streak
+length is now a confidence signal. What it is, is a floor that is no longer
+free to clear.
+
+**`pnpm test:thematic-engine` pins it** — 16 cases, three of them new and
+specifically about the stride, including one that replays 40 twelve-word
+utterances (the measured shape of real segments) and asserts the engine scores
+about ten times rather than forty. Reverting to per-utterance scoring would
+otherwise look harmless and pass every other assertion in the file.
+
+**A measurement bug came with it.** The harness counted one "window" per
+utterance, which the stride made wrong: it reported 42,036 windows for ~11,800
+actual evaluations. `ThematicEngine.evaluations` now exposes the real count and
+the harness prints utterances and windows-scored separately, the latter marked
+as the cost.
+
+### Hubness suppression: built, measured, and REMOVED
+
+The 2026-12-23 finding named a missing requirement — IDF-style suppression of
+over-connected verses — so it was built. For unit vectors a verse's mean cosine
+similarity to the whole corpus is exactly its dot product with the corpus
+centroid, which needs no sampling, no second index and no file: one pass,
+360ms for all 31,103 verses. Ranking then subtracted that floor, so a verse was
+scored on how much MORE similar it was to this window than to an average one.
+
+It was removed the same day, because measuring it said to. Three results, in
+the order they killed it:
+
+- **It identified the wrong verses.** The most over-connected verses in the KJV
+  are narrative boilerplate — "And he said unto them", "And the word of the
+  LORD came unto him, saying" — which is a genuine finding and exactly the
+  `MAX_DF` analogue. But the thanksgiving formulae that actually dominated the
+  replay score only 0.22–0.33, around the corpus median, so subtracting the
+  floor barely moved them. 1 Thessalonians 1:2 went from rank 1 to rank 2.
+- **It cost real retrieval accuracy.** Against five queries with answers that
+  are not a matter of taste, raw similarity puts the wanted verse at **rank 1
+  on all five**. Every increase in the penalty made that worse: at full
+  strength "seventy times seven" fell to rank 5 and "love your enemies" to
+  rank 6, displaced by low-hubness verses that are only mildly relevant.
+  Subtracting a floor rewards obscurity.
+- **It did not touch the actual failure.** A query in plain devotional register
+  returns 1 Thessalonians 1:2 at rank 1 at EVERY penalty strength, including
+  full.
+
+**Why it was the wrong fix, which is the thing worth remembering.** Retrieval
+was never broken. When a preacher says "we thank God, we praise him, we pray",
+1 Thessalonians 1:2 genuinely IS the nearest verse, and returning it is
+correct. The failure is that this register recurs all sermon long, so those
+verses surface in every sermon regardless of subject. That is a question of
+WHEN TO SPEAK, not of what to retrieve — and the design note calling for IDF
+suppression was reasoning by analogy from quote mode, where the equivalent
+problem really is a retrieval problem. The analogy does not survive the change
+of question.
+
+So `requireFeature`-style ranking tricks are not where the remaining work is.
+
+### What is still wrong after both changes
+
+- **4.30 per 1,000 words is still roughly 50 suggestions in a 90-minute
+  sermon**, against the three or four an hour this file calls an assistant.
+  Seven times better is not the same as right.
+- **Zero sermons are silent**, still. Some silence should be the correct
+  answer.
+- **The register problem is untouched.** The top verses are the same
+  thanksgiving and praise family — Psalms 106:47, 1 Thessalonians 1:2,
+  Psalms 106:1, 1 Chronicles 16:35 — and corroboration against what the
+  preacher actually cited is 0% on most rows.
+
+The next idea worth testing is therefore about the trigger, not the ranking:
+the engine should want evidence that the window is ABOUT something in
+particular, rather than that some verse is near it. A window of generic
+devotional speech has a flat similarity profile — many verses at a similar
+distance — where a window about forgiveness has a peaked one. The gap between
+the top candidate and the tenth is measurable, costs nothing extra, and is the
+natural "is this a subject or just worship-talk" test. That is a hypothesis,
+not a finding; it has not been measured.
+
+## Wiring it to the Live Console (2026-12-23)
+
+Built the same day, so the engine can be driven by live speech rather than only
+by replay.
+
+- **A third sub-mode**, not a setting on quote mode. `set_hfb_sub_mode` accepts
+  `"contextual"`; the server builds a fresh `ThematicEngine` per entry, because
+  the evidence it holds belongs to the stretch of speech the operator was
+  listening to.
+- **Finals only.** A partial is a few words of a sentence and this engine
+  reasons over a minute of speech, so partials would add cost without changing
+  the answer. It is also what the replay measures, which keeps live behaviour
+  and measured behaviour the same thing.
+- **Never awaited.** An evaluation is an embedding plus a 31,103-vector scan
+  and the audio socket must not block on it. Re-entry needs no lock:
+  `observeUtterance` resets its stride counter before awaiting, so an utterance
+  arriving mid-search returns the current set instead of starting a second one.
+- **`thematic_suggestions` is sent on CHANGE, including change to empty.** An
+  empty set is meaningful — the engine has nothing, or the operator left the
+  mode — and the panel must clear rather than hold a theme the preacher has
+  moved on from. Resending an unchanged set would restart its fade.
+- **A distinct panel**, violet against the verbatim pill's green, three ranked
+  rows, "held 40s" and no confidence bar. The reasoning is in *Settled in this
+  discussion*: with several candidates the reasoning matters more, not less,
+  and a similarity score next to a verbatim score that is real would imply a
+  precision it does not have.
+- **No theme labels.** The mock groups the three under a shared parent with
+  short labels ("sacrificial" / "of enemies"). Those come from the hierarchy,
+  which is not built, so the rows show reference and verse text — what actually
+  distinguishes them. Inventing labels would assert a taxonomy the engine does
+  not have.
+- **Projection re-resolves in the ACTIVE version.** The index is KJV-only;
+  projecting KJV words under an NIV heading would be a quiet lie to the
+  congregation. Nothing auto-projects, as before.
+
+**Not gated.** The mode is open to every plan, mirroring quote mode, which is
+also ungated and marked "trial". A per-window embedding is real CPU, so
+whether this belongs to Standard is a billing decision that has not been made.
+
+**Exercised with live speech on 2026-12-23 and again on 2026-12-24**, which
+found two defects outside the engine, changed two tracker decisions and then
+halved the window — see the two dated sections that follow.
+
+## The first live test, and what it changed (2026-12-23/24)
+
+Driven by real speech through Deepgram, not replay. Two scripts: a forgiveness
+sermon and an anxiety sermon, each ~400 words of ordinary paraphrase.
+
+**Result: one correct hit, very late; one nothing.** Forgiveness surfaced
+Matthew 6:14 after roughly the whole script. Anxiety surfaced nothing at all.
+
+### Getting it to run at all found two defects
+
+Neither was in the engine.
+
+- **`speech_final` is an unguarded single point of failure.** The first attempt
+  produced no suggestions AND no transcript lines, and the cause was that
+  `emit("final")` never fired: Deepgram sent `is_final: true` throughout with
+  `speech_final` always false. `UtteranceEnd` cannot cover it because
+  `utterance_end_ms` is not accepted on this account tier. So one missing
+  signal silently kills transcript committing, quote mode's final pass and
+  sermon capture together — the whole hands-free final path, not just this
+  engine. STILL OPEN; a timer promoting accumulated `is_final` segments after
+  ~800ms of quiet would close it.
+  - What suppressed it that time was load: `[BibleService] Authoritative memory
+    overlay ready in 376342.26ms` ran for the whole session and
+    `socketBufferedBytes` climbed from 648 to 79,056, so audio reached Deepgram
+    in clumps and it never endpointed. A 376-second startup task is its own
+    hazard if it ever runs during a service rather than before one.
+- **The engine was fed truncated speech.** It was wired to the `final` event,
+  whose `recognitionText` is the last `RECOGNITION_WINDOW_WORDS` (24) —
+  windowed to keep command parsing constant-time. A 31-word sentence arrived as
+  24 words with the opening dropped, which is no way to feed something
+  accumulating a 120-word window. It now reads `utterance_final`, the complete
+  utterance and the same event `SermonRecorder` writes stored segments from —
+  so live now sees exactly what the replay measures, which a code comment had
+  already claimed before it was true. The listener is registered
+  unconditionally: `utteranceParts` only accumulates while something is
+  listening, so with `SERMON_CAPTURE=off` and no other listener the engine
+  would have been fed nothing.
+
+### `pnpm tune:thematic`, and what it found
+
+A harness that embeds each window ONCE and replays the rankings through a grid
+of tracker configurations. `ThematicTracker` is pure, so a configuration costs
+microseconds and a whole sweep costs one pass of the expensive half — the split
+the engine was built around, finally paying for itself.
+
+**The forgiveness failure was the tracker, not retrieval.** The search had the
+answer in 48 words:
+
+```
+  window 1 top 5: 2 Corinthians 2:10 0.48, Matthew 6:14 0.47, Matthew 6:15 0.46,
+                  Mark 11:26 0.45, Ephesians 4:32 0.44
+```
+
+But per-verse trajectories show why nothing surfaced:
+
+```
+  Matthew 6:14      2   3  29   -  24   -
+  Matthew 18:21    26   1   1  25   -   -
+  top-8 survivors:  —  7/8 1/8 0/8 5/8 5/8
+```
+
+Two different correct verses each held exactly TWO windows against a gate of
+three. Both missed by one. One stride turns over the entire top eight, because
+the sermon moves through its own argument — Peter's question, the ledger, the
+unforgiving servant — while the theme never changes. **A sermon holds a SUBJECT
+for minutes and its nearest verse for seconds.**
+
+**The anxiety failure was retrieval, and the script caused it.** Window 1
+returned Psalms 3:5 ("I laid me down and slept"), Romans 13:11 ("awake out of
+sleep"), 1 Corinthians 11:30. The script opens "did not sleep last night" and
+avoids the words worry, anxious and afraid almost entirely, so the embedding
+matched the surface topic rather than the theme. No wanted verse was in the top
+60 for three windows; no tracker setting reaches that. A lesson for test
+material: write it the way people actually preach.
+
+### Two changes, and a dial deliberately left alone
+
+- **`minWindowsHeld` 3 → 2.** On the same speech this moves first suggestion
+  from *288 words, wrong* to *96 words, correct*, topped by 2 Corinthians 2:10
+  — a better answer than anything in the predicted list.
+- **Ordering is by relevance, not duration.** Duration was both gate and sort,
+  so a verse that merely lingered in a 62%-overlapping window outranked one the
+  search ranked first; widening `topK` to 25 made it surface Genesis 19:9. The
+  gate still enforces stability; the sort now asks which survivor is closest.
+  `pnpm test:thematic` pins the Luke 16:5 case so restoring the old order fails
+  loudly.
+- **`minScore` was NOT changed, and should not be.** 0.25, 0.35 and 0.40 give
+  byte-identical output: right and wrong candidates both score 0.46–0.54, so
+  the floor cannot tell them apart. This is hard evidence for the decision in
+  *Settled in this discussion* never to show an operator a similarity number.
+
+### The cost, measured, and the finding that matters
+
+The looser gate was re-measured over the same 20 sermons:
+
+```
+                    held 3    held 2
+  suggestions         2,279     6,899
+  per 1,000 words      4.30     13.01
+  distinct verses     1,522     3,931
+  top-10 share         5.4%      2.4%
+  windows scored      ~11,800   8,894
+```
+
+Three times the volume for the accuracy. Neither setting ships as it stands.
+
+**But read the top-10 share, because it inverts the obvious conclusion.
+Tightening the hold gate CONCENTRATES output into the generic family.** That is
+backwards for something meant to be a confidence gate, and it explains every
+measurement in this file: devotional register runs continuously through a
+sermon, so Psalms 106:47 and 1 Thessalonians 1:2 are stable for the whole of it
+and clear ANY hold gate, while a genuinely relevant verse is stable for exactly
+two windows. Raising the bar therefore filters out the relevant verses and
+keeps the generic ones — which is why held=3 surfaced Luke 16:5, and why the
+very first corpus run was topped by thanksgiving formulae.
+
+**A single consecutive-windows counter cannot separate "stable because
+relevant" from "stable because generic."** Further gate tuning only trades one
+failure for the other. What is missing is a second, independent signal: whether
+the WINDOW is about anything particular. The untested hypothesis remains the
+shape of the similarity profile — generic devotional speech should give a flat
+one, a window about forgiveness a peaked one — and the gap between the top
+candidate and the tenth costs nothing to compute.
+
+**A note on the trust bar.** 13.01 per 1,000 words is a CHURN rate, not
+clutter: the panel holds three rows and refreshes roughly every 77 words, about
+every 35 seconds. The "three or four an hour" figure in this file was written
+for a single interrupting pill, and a persistent three-slot panel plausibly
+tolerates more. Whether 35 seconds is useful or is wallpaper has not been
+judged by anybody watching it during an actual sermon, and that judgement is
+now the gating question rather than another sweep.
+
+## Window size was the bigger lever (2026-12-24)
+
+A second live run confirmed forgiveness working — Matthew 6:14, held 20s — with
+two complaints: still slow to arrive, and anxiety never surfacing. Both were
+checked with `pnpm tune:thematic`, now sweeping window size, and the answers
+were different from each other.
+
+### A LONGER window retrieves WORSE, which is counter-intuitive and decisive
+
+An embedding of a window is its AVERAGE meaning. `embedding.service.ts` records
+Philippians 4:6 at 0.44 for the query "worry and anxiety" — three words, all of
+them the subject. Spread that signal across 120 words of birds, flowers, money
+and a diagnosis and the subject is a fraction of the vector, while the
+devotional register running through every sentence is most of it. Measured on
+the same anxiety sermon:
+
+```
+  Philippians 4:6, rank per window:   120-word window: 35    45-word window: 2
+```
+
+**That is also the mechanism behind the register problem in every measurement
+above.** A long window of preaching averages out to generic devotional meaning,
+so generic devotional verses win. The thanksgiving family was never purely a
+tracker artefact; the window was manufacturing it.
+
+So `THEMATIC_WINDOW_WORDS` 120 -> 45 and `THEMATIC_STRIDE_WORDS` 45 -> 20.
+First suggestion on a real forgiveness sermon moves from 96 words to **48**,
+same correct verse, which halves the latency the first operator complained of.
+
+**Costed before it was applied**, over the same 8 sermons:
+
+```
+                          suggestions   per 1,000 words   embeddings   first hit
+  120/45, held 3              1,267          4.30         1 per 60w    288w WRONG
+  120/45, held 2              3,532         13.01         1 per 60w     96w right
+  45/20,  held 2              5,651         19.59         1 per 34w     48w right
+```
+
+~50% more suggestions and 1.75x the embeddings per word, which lands on the
+hours model. One encouraging sign: the top-10 share falls to 1.4% from 2.4%, so
+the shorter window is slightly LESS dominated by the generic family. `pnpm
+measure:thematic --window N --stride N --held N` re-costs any other choice
+without shipping it first.
+
+### Anxiety: partly the engine, partly a bad ground truth, partly the KJV
+
+Three things, and the middle one was the harness's fault:
+
+- **The harness was marking real hits as misses.** Its `want` list held the
+  verses a developer expects — Philippians 4, Matthew 6 — so Psalms 55:5
+  ("Fearfulness and trembling are come upon me"), Psalms 3:6 ("I will not be
+  afraid of ten thousands of people") and Deuteronomy 1:29 ("Dread not, neither
+  be afraid") were all scored as failures. They are perfectly projectable. Any
+  ground truth here has to be "verses a pastor would accept", not "verses we
+  predicted".
+- **Some of it is genuinely wrong.** Psalms 34:11 ("I will teach you the fear
+  of the LORD") and 1 Corinthians 11:30 ("many sleep") show the embedding
+  collapsing anxiety-fear into reverent-fear, and a sermon opening "did not
+  sleep last night" into verses about sleep.
+- **Coverage is UNEVEN BY THEME, and that is the translation's doing.**
+  Forgiveness is easy because the KJV says "forgive" in the forgiveness verses.
+  Anxiety is hard because it says "Be careful for nothing" and "take no thought
+  for your life" — the word anxiety appears nowhere in the verse the engine is
+  being asked to find. No tuning reaches that. It is a straightforward argument
+  for the theme taxonomy, which would know Philippians 4:6 is about anxiety
+  regardless of its wording.
+
+### Two tests were encoding arithmetic rather than intent
+
+Both failed on the new constants and neither was a defect. The stride-batching
+test divided total words by the stride, ignoring that utterances are quantised
+— a 12-word utterance against a 20-word stride means an evaluation every SECOND
+utterance, not every 20 words — and had been passing by luck. The reset test
+fed an utterance and then asserted nothing was tracked, which only held while
+the window was wide enough to swallow that utterance without evaluating;
+`reset()` is now checked immediately, which is what it was always meant to say.
+
+## The engine as it now stands: AGREEMENT, not duration (2026-12-24)
+
+Rebuilt rather than tuned, after three rounds of tuning each traded one failure
+for another — the signature of a missing signal, not a mistuned one. Every step
+below was forced by a measurement that killed the step before it.
+
+### What the shipped engine does with the test scripts
+
+```
+  forgiveness        CORRECT at 24w   Matthew 6:14, 6:15, 6:12 on the FIRST window
+  worship-register   CORRECT — silent, all 6 windows ignored as reciting
+  anxiety-plain      CORRECT at 72w   Psalms 3:6, then 55:5 / Deut 1:29 / 88:15
+  anxiety-oblique    silent — nothing at all
+```
+
+24 words is about eleven seconds. The same script surfaced its first correct
+verse at ~400 words on 2026-12-23.
+
+### Three mechanisms, and the measurement behind each
+
+**1. A ceiling (`THEMATIC_MAX_WINDOW_SCORE = 0.66`). Partly wrong, kept
+anyway.** Measured over four scripts with no overlap: prayer and praise
+register puts its nearest verse at 0.702–0.765, teaching at 0.365–0.615. Very
+high similarity means the speaker is effectively SAYING the verse, which is
+quote mode's question, answered better from word overlap. **But it barely dents
+real sermons** — 12% of windows, a 12.3% volume cut, and the thanksgiving family
+untouched. The concentrated-prayer script that produced those clean numbers was
+artificial; real sermons mix praise into teaching and those windows score
+0.50–0.60. Kept because silencing 12% of windows where the speaker is reciting
+is correct on its own terms. It is not the answer.
+
+**2. Evidence replaces duration (`minEvidence = 3`).** A window supplies 1–3
+evidence depending on how many of its top candidates vote for the same chapter.
+Agreement was the one signal that discriminated:
+
+```
+  largest same-chapter group among a window's top 8
+    forgiveness teaching    2.17 mean, a group of 2+ in 10 of 12 windows
+    worship / prayer        1.33 mean,                  2 of 6
+    anxiety teaching        1.30 mean,                  2 of 10
+```
+
+Neither the similarity score (right and wrong both 0.46–0.54) nor the profile
+shape (z 6.4–7.0 for every script, flat and peaked alike) could do this. The
+profile-shape hypothesis was explicitly tested and **falsified**.
+
+It buys speed as well as reliability, which is why it beats a threshold: three
+verses of Matthew 6 in one window is three votes at once, so a confident
+subject speaks on the first window, while a lone verse still has to hold for
+three. The gradient falls out — a corroborated pair takes two.
+
+**3. Agreement must be between verses that say DIFFERENT things.** The corpus
+caught this the day agreement shipped: Revelation 3:6, 3:13 and 3:22 all
+reached the top ten, and they are the same sentence verbatim — "He that hath an
+ear, let him hear what the Spirit saith unto the churches". One sentence
+counted three times is exactly the fake corroboration the gate exists to
+refuse. Word-set overlap ≥ 0.8 now counts them once. It worked surgically: the
+three Revelation verses left the top ten for a cost of 46 suggestions out of
+2,276.
+
+### The corpus, over the same 8 sermons throughout
+
+```
+                                suggestions   per 1,000 words   distinct   held distribution
+  120/45, held 3 (original)        1,267           4.30            —       97.9% at minimum
+  45/20,  held 2                   5,651          19.59          3,863     97.4% at minimum
+  45/20,  evidence 3               2,276           7.89          1,755     23% / 35% / 41%
+  45/20,  evidence 3, distinct     2,230           7.73          1,736     21% / 36% / 43%
+```
+
+**Read the held distribution, not just the volume.** Every earlier run piled
+96–98% of suggestions at exactly the minimum, which is what a gate looks like
+when it is a formality. It is now spread across one, two and three windows:
+evidence genuinely accumulates at different rates for different candidates, so
+for the first time the gate is selecting rather than rubber-stamping.
+
+### A correction worth keeping, because it misdirected real work
+
+**The generic family was never the volume problem.** It heads every table, so
+it got the attention, but the top ten are 1.5–2.8% of all suggestions and
+1 Thessalonians 1:2 appears about once per sermon. The actual defect was that
+59% of windows emitted a brand-new verse — the engine was not biased toward
+thanksgiving, it was indiscriminate. Several fixes in the sections above were
+aimed at a symptom worth a fiftieth of the disease.
+
+**And the harness itself was marking real hits wrong.** Its `want` lists held
+the verses a developer predicts — Philippians 4, Matthew 6 — so Psalms 55:5,
+Deuteronomy 1:29 and Psalms 3:6 were scored as failures while the engine was
+answering well. Ground truth here has to be "verses a pastor would accept".
+A wrong ground truth is worse than none: it sent this work chasing a retrieval
+problem that was partly bookkeeping.
+
+### What is still wrong
+
+- **Mid-sermon churn.** After the correct early hit the forgiveness timeline
+  reads `24w: Matthew 6:14, 6:15, 6:12` then clears, then `144w: Numbers 2:11`,
+  then clears, then `192w: Romans 4:4` — nine changes across 400 words. Numbers
+  2 is a census chapter whose repetitive lines fake agreement.
+- **The duplicate rule cannot fix that, and the arithmetic says why.** Numbers
+  2:11 against 2:13 scores 0.50 word-overlap; Matthew 6:14 against 6:15 scores
+  **0.56**. The genuinely useful parallel teaching verses are MORE textually
+  similar than the fake-agreement census lines, so any threshold that catches
+  Numbers destroys Matthew. 0.8 catches verbatim repetition and nothing finer;
+  word overlap is at its limit here. Suppressing census and genealogy chapters
+  needs something that knows a verse is contentless, which is where a taxonomy
+  or a per-verse prior would earn its place — note the hubness experiment
+  already failed at a related job.
+- **No sermon is ever silent.** 8 of 8 still speak. Some silence should be the
+  right answer for a whole sermon.
+- **7.73 per 1,000 words is a panel refreshing about every 60 seconds.**
+  Whether that is useful or wallpaper has still not been judged by anybody
+  watching it through a real service, and that judgement — not another sweep —
+  is what the engine is now waiting on.
+
+### Tests
+
+61 cases across `pnpm test:thematic` and `pnpm test:thematic-engine`, pure and
+needing neither database nor model. The ones that matter are the ones pinning
+decisions that would look harmless to undo: the Luke 16:5 ordering regression,
+the Revelation 3 fake-corroboration case, that eight scattered verses never add
+up to agreement, that three genuinely different verses of one chapter still
+speak at once, and that a window above the ceiling neither surfaces anything
+nor decays the evidence built before it.
+
+Two of those tests had been asserting incidental arithmetic rather than intent
+and were rewritten when the constants moved: one divided total words by the
+stride while real utterances are quantised to ~12 words, and one asserted
+"nothing is tracked after a reset" one call too late, so it only held while the
+window happened to be wide enough to swallow the next utterance without
+evaluating.
+
+## Staying on a theme, and leaving one (2026-12-27)
+
+Two questions asked of the live engine, both answered from the code rather than
+from intent, and two changes.
+
+**Coming back to a point now costs one window, not three.** `forgetAfterMisses`
+deletes a streak after two absent windows, so until now a preacher who made a
+point, went to an illustration and returned to it four minutes later got a
+verse that had to earn its evidence from scratch — arriving as late the second
+time as the first. `ThematicTracker` now remembers the verses it actually
+SHOWED this sermon and gives those a head start of `minEvidence - 1` when they
+reappear. Only verses that reached the screen (crediting one that merely
+appeared would make the engine more talkative, which is the failure this design
+exists to fight), a head start and not a free pass, cleared by `reset()`, and
+bounded at 500 oldest-out against a median of 259 shown per sermon.
+
+**A clear is now exempt from the display floor.** The 20s `MIN_DWELL_MS` added
+on 2026-12-24 deferred EVERY change including an empty one, so on a theme shift
+the panel held verses about the previous subject for up to twenty seconds into
+the next one. The floor exists to stop a good suggestion vanishing before it
+can be read, not to keep a stale one after it stopped being true.
+
+**The memory did not cost volume, and the reason corrects a prediction.** It was
+expected to raise it — a verse returning in one window instead of three — and
+it did the opposite:
+
+```
+                    suggestions   per 1,000 words   distinct verses
+  before memory        2,230           7.73             1,736
+  with memory          2,185           7.57             1,708
+```
+
+The harness counts DISTINCT verses per sermon, so a verse re-surfacing was
+already counted the first time and cannot add to the figure. The small decrease
+is a returning verse taking one of the three slots sooner and crowding out a
+novel one — the panel repeats itself rather than wandering, which is the better
+behaviour.
+
+**What this measurement cannot say.** The thing the memory was built for is
+invisible to the corpus harness for exactly that reason: per-sermon dedup hides
+re-surfacing entirely. The corpus confirms the change is free; only the tracker
+tests show it behaves as intended, and only live use will show whether it helps.
+
+### Left open deliberately
+
+**A sustained theme rotates rather than accumulates.** `maxSuggestions` is 3,
+evidence is capped at `minEvidence`, so all qualifying verses sit at the same
+evidence and ordering falls to score — a fourth verse must OUTSCORE one of the
+three to appear at all, and `topK: 8` means a relevant verse at rank 9 is
+invisible however long he stays on the subject. Whether a long stretch on one
+theme should build a longer list (a scrollable set beneath the three live rows,
+say) is a product decision and was explicitly not taken. *Settled in this
+discussion* argues for three on the live panel and that reasoning still holds.
+
 ## Picking this back up
 
 ### Answer these first
@@ -515,10 +1169,30 @@ something already running rather than a decision ahead:
    projected PROVERBS 1:4 for "love of god", because `/bible/search` is tuned
    for spoken commands and answers with its best guess. Any future typed
    surface has to reckon with that; a voice-toggled mode does not.
-4. **The passive related panel** — hierarchy plus embeddings, rate-limited,
-   visually distinct from the verbatim pill.
-5. **LLM rerank** over the closed candidate list.
-6. **Manuscript priming**, if the sermons integration proves out.
+4. ~~**Fix what the first measurement found**~~ — PARTLY DONE 2026-12-23. The
+   stride landed and cut suggestions 7x; the over-connectedness suppression was
+   built, measured, and removed for making retrieval worse without touching the
+   failure. See *The stride fix, and a suppression that did not work*.
+5. ~~**The passive related panel**~~ — BUILT 2026-12-23, without the hierarchy:
+   three ranked candidates, visually distinct from the verbatim pill, reached
+   as a third voice-toggled sub-mode. Not yet driven by live speech.
+6. ~~**Give the trigger a specificity signal.**~~ DONE 2026-12-24, though not
+   the way this line predicted: the similarity PROFILE was tested and
+   falsified (z 6.4-7.0 for every script alike). What worked was AGREEMENT
+   between textually distinct verses of one chapter. See *The engine as it now
+   stands*.
+7. **Suppress contentless chapters.** Census and genealogy lists (Numbers 2)
+   fake agreement through repetition, and word-overlap cannot separate them
+   from parallel teaching verses — measured, the teaching verses are more
+   similar. This is the live defect.
+7. **Close `speech_final` as a single point of failure** (see the live-test
+   section). It silently kills transcript committing, quote mode's final pass
+   and sermon capture, not just this engine.
+8. **Have somebody watch the panel through a real sermon.** 13 suggestions per
+   1,000 words is a panel refreshing every ~35 seconds; whether that is useful
+   or wallpaper is now a judgement call, not a measurement.
+10. **LLM rerank** over the closed candidate list.
+11. **Manuscript priming**, if the sermons integration proves out.
 
 ### A note on feedback
 
