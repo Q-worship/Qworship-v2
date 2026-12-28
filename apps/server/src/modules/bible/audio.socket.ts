@@ -1329,7 +1329,11 @@ export function setupAudioSocket(server: Server) {
           if (msg.type === "set_hfb_sub_mode") {
             quoteModeEnabled = msg.mode === "quote";
             quoteRecentWords = [];
-            const wantsContextual = msg.mode === "contextual";
+            // CONTEXTUAL MODE is OFF on main while it is still being worked on; it
+            // lives on the test branch. Refused here as well as hidden in the
+            // client, so a tab loaded before this release cannot start it.
+            // const wantsContextual = msg.mode === "contextual";
+            const wantsContextual: boolean = false;
             console.log(`[AudioSocket] HFB sub-mode: ${msg.mode === "quote" ? "quote" : wantsContextual ? "contextual" : "reference"}`);
             if (quoteModeEnabled) {
               kjvQuoteIndex.ensureBuilt().catch((err) =>
