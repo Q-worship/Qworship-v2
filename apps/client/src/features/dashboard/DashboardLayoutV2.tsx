@@ -2820,7 +2820,7 @@ export const QworshipHomeV2Base = (): JSX.Element => {
     const patchItems = (items: any[]) => items.map(patchItem);
 
     setServiceItems((current: any[]) => patchItems(current));
-    setSectionItems((current: any) =>
+    setSectionItems((current: { [key: string]: any[] }) =>
       Object.fromEntries(
         Object.entries(current || {}).map(([section, items]) => [
           section,
