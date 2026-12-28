@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { FEATURES, YEARLY_DISCOUNT, type FeatureId } from "@qworship/shared";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
+import { UPGRADE_DIALOG_LAYER, UPGRADE_OVERLAY_LAYER } from "./layers";
 import { PlanOptionCards } from "@/components/plans/PlanOptionCards";
 import { TopUpPacks } from "@/components/plans/TopUpPacks";
 import { useCapabilities } from "@/hooks/useCapabilities";
@@ -105,7 +107,10 @@ export function PlanSelectionModal({ open, onOpenChange, reason, focus = "plans"
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-6xl border-white/10 bg-account-bg p-0 text-white">
+      <DialogContent
+        overlayClassName={UPGRADE_OVERLAY_LAYER}
+        className={cn(UPGRADE_DIALOG_LAYER, "max-w-6xl border-white/10 bg-account-bg p-0 text-white")}
+      >
         <div className="max-h-[85vh] overflow-y-auto px-6 py-8 sm:px-10">
           <header className="mx-auto max-w-2xl text-center">
             {/*

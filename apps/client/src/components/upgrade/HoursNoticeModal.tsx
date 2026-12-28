@@ -1,5 +1,7 @@
 import { Hourglass } from "lucide-react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
+import { UPGRADE_DIALOG_LAYER, UPGRADE_OVERLAY_LAYER } from "./layers";
 
 /**
  * The hours running low, running out, and refusing to start — one dialog.
@@ -135,7 +137,10 @@ export function HoursNoticeModal({ notice, open, onOpenChange, onUpgrade, onTopU
         cards sitting on the purple account page, not a dialog floating over
         whatever the console happens to be showing.)
       */}
-      <DialogContent className="max-w-md border-white/10 bg-account-bg p-0 text-white">
+      <DialogContent
+        overlayClassName={UPGRADE_OVERLAY_LAYER}
+        className={cn(UPGRADE_DIALOG_LAYER, "max-w-md border-white/10 bg-account-bg p-0 text-white")}
+      >
         <div className="px-8 py-9 text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#c9a8f5]">
             <Hourglass className="h-6 w-6 text-[#2a1245]" aria-hidden="true" />
