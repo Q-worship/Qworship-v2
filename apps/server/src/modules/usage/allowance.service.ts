@@ -37,6 +37,16 @@ export interface Allowance {
   usedSeconds: number;
   remainingHours: number;
   percentUsed: number;
+  /**
+   * What the usage was counted over: `trial` or a `YYYY-MM` month.
+   *
+   * Surfaced because it decides what a refused church should be TOLD. A
+   * monthly allowance refills on the 1st, so waiting is real advice; a trial
+   * holds one budget for its whole run and never refills, so the same advice
+   * would be false. `hourUsage` already works this out, so carrying it here
+   * costs nothing and saves every caller asking again.
+   */
+  period: string;
 }
 
 /**
@@ -67,6 +77,7 @@ export async function allowanceForOrganization(
     usedSeconds: usage.usedSeconds,
     remainingHours: usage.remainingHours,
     percentUsed: usage.percentUsed,
+    period: usage.period,
   };
 }
 
@@ -117,6 +128,19 @@ export class AllowanceGuard {
 
   get allowanceHours(): number {
     return this.allowance.allowanceHours;
+  }
+
+  /**
+   * Whether this allowance is a trial's.
+   *
+   * Carried through to the mid-session notices so they can say the one thing
+   * that differs: a monthly allowance refills, a trial's is a single budget
+   * for the whole run and the way on is to upgrade. The refusal at START
+   * already said this; the notices a church meets DURING a service did not,
+   * so a trialist was told to buy hours as if next month would help.
+   */
+  get isTrialRun(): boolean {
+    return this.allowance.period === "trial";
   }
 
   /** Hours left, floored at zero, for the refusal message. */

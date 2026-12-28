@@ -98,7 +98,7 @@ export const HandsfreeBibleWidget: React.FC<HandsfreeBibleWidgetProps> = ({
 
   // Which versions this church's plan actually includes. Free keeps KJV.
   const { can } = useCapabilities();
-  const { openUpgrade } = useUpgradePrompt();
+  const { openFeatureNotice } = useUpgradePrompt();
   const canUseAllVersions = can("bible.allVersions");
 
   const currentVerseData = verseData?.[0];
@@ -351,18 +351,21 @@ export const HandsfreeBibleWidget: React.FC<HandsfreeBibleWidgetProps> = ({
                     it does not include are marked rather than removed. A
                     volunteer who cannot see NIV assumes the product lacks it;
                     one who sees it locked knows what Standard buys. Choosing
-                    a locked version opens the plan modal instead of selecting
-                    it, so nothing silently falls back to KJV on screen. */}
+                    a locked version says so and offers the plans, instead
+                    of selecting it — so nothing silently falls back to KJV
+                    on screen. */}
                 {["KJV", "NKJV", "AMP", "MSG", "GN", "ESV"].map((version) => {
                   const locked = bibleVersionNeedsPlan(version) && !canUseAllVersions;
                   return (
                     <div
                       key={version}
                       onClick={() =>
-                        locked ? openUpgrade("bible.allVersions") : setSelectedBibleVersion(version)
+                        locked
+                          ? openFeatureNotice("bible.allVersions")
+                          : setSelectedBibleVersion(version)
                       }
                       className={`text-sm py-1 px-2 rounded cursor-pointer flex items-center justify-between gap-3 ${
-                        locked ? "text-gray-500 hover:bg-gray-800" : "text-white hover:bg-gray-700"
+                        locked ? "text-gray-300 hover:bg-gray-700" : "text-white hover:bg-gray-700"
                       }`}>
                       <span>{version}</span>
                       {locked && <StandardTag />}

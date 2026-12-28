@@ -6,16 +6,23 @@ import { useUpgradePrompt } from "./UpgradeContext";
 import { cn } from "@/lib/utils";
 
 /**
- * A control the plan does not include: visible, disabled, and explained.
+ * A control the plan does not include: visible, pressable, and explained.
  *
  * Shown rather than hidden, on purpose. A feature nobody can see is a
- * feature nobody buys, and a volunteer who cannot find lower thirds will
- * open a support ticket rather than a plan page. Shown rather than live,
- * also on purpose: a control that looks ready and then fails is a trick, and
- * this product is used in front of a congregation.
+ * feature nobody buys, and a volunteer who cannot find a feature will open a
+ * support ticket rather than a plan page.
  *
- * So the control stays where it is, dimmed, with a lock on it, and pressing
- * it opens the plan modal on the thing that was just wanted.
+ * NOT dimmed and NOT disabled, also on purpose, and this is a reversal: it
+ * used to render the control greyed out and inert. A disabled control cannot
+ * explain itself — it just sits there looking broken — so the only thing it
+ * teaches is that something is wrong with the app. Pressing this one says
+ * what the feature is and that Standard includes it, and the plans are one
+ * further click from there. The lock pip is what marks it, not a grey wash.
+ *
+ * The original worry still stands and is still answered: a control that
+ * looks ready and then FAILS is a trick, and this product is used in front
+ * of a congregation. Nothing here reaches the underlying action — the child
+ * never receives the click — so there is no silent failure to be had.
  */
 
 interface LockedProps {
@@ -28,7 +35,7 @@ interface LockedProps {
 
 export function Locked({ feature, children, hideBadge, className }: LockedProps) {
   const { allowed, label, blurb } = useFeature(feature);
-  const { openUpgrade } = useUpgradePrompt();
+  const { openFeatureNotice } = useUpgradePrompt();
 
   // Available: render exactly what was passed, wrapping nothing. No stray
   // div is left in the tree to disturb a parent's grid or flex layout.
@@ -37,7 +44,7 @@ export function Locked({ feature, children, hideBadge, className }: LockedProps)
   return (
     <button
       type="button"
-      onClick={() => openUpgrade(feature)}
+      onClick={() => openFeatureNotice(feature)}
       title={blurb}
       aria-label={`${label} — included with Standard`}
       className={cn(
@@ -47,13 +54,12 @@ export function Locked({ feature, children, hideBadge, className }: LockedProps)
       )}
     >
       {/*
-        The real control, dimmed and inert. `pointer-events-none` matters:
-        without it the child keeps its own click handler and a disabled-
-        looking button would still fire.
+        The real control, rendered as it normally looks. `pointer-events-none`
+        is what keeps this honest: the child never receives the click, so its
+        own handler cannot fire and the wrapper's dialog is the only thing
+        that happens.
       */}
-      <span className="pointer-events-none select-none opacity-40 grayscale">
-        {children}
-      </span>
+      <span className="pointer-events-none select-none">{children}</span>
 
       {!hideBadge && (
         <span

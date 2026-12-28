@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { FEATURES, YEARLY_DISCOUNT, type FeatureId } from "@qworship/shared";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -19,14 +19,25 @@ import { useBillingOverview, usePurchaseTopUp, useStartSubscription } from "@/ho
  * that to go wrong.
  */
 
+/**
+ * Which half of this modal the person actually came for.
+ *
+ * A locked feature wants the plans; "Top up hours" wants the packs, which
+ * sit below them. Opening at the top and asking somebody who just declined a
+ * subscription to scroll past it is how a second purchase gets abandoned.
+ */
+export type PlanModalFocus = "plans" | "topUp";
+
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** What the person just tried to do, when we know. */
   reason: FeatureId | null;
+  /** Where to open. Defaults to the plans. */
+  focus?: PlanModalFocus;
 }
 
-export function PlanSelectionModal({ open, onOpenChange, reason }: Props) {
+export function PlanSelectionModal({ open, onOpenChange, reason, focus = "plans" }: Props) {
   const [, navigate] = useLocation();
   // Only once open, for the same reason the overview below is gated: this
   // component is mounted above the router, so an unconditional read asks a
@@ -39,6 +50,26 @@ export function PlanSelectionModal({ open, onOpenChange, reason }: Props) {
   const { overview, canManage } = useBillingOverview(open);
   const purchaseTopUp = usePurchaseTopUp();
   const startSubscription = useStartSubscription();
+
+  /*
+    Scroll to the packs when that is what was asked for.
+
+    Deliberately an effect on `overview` rather than on `open`: the packs
+    section is absent until billing has loaded, so scrolling on open would
+    find nothing and leave the person at the plans anyway. `block: "start"`
+    inside the scroll container, and smooth rather than instant — a jump with
+    no motion reads as the wrong modal having opened.
+  */
+  const topUpRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!open || focus !== "topUp") return;
+    const target = topUpRef.current;
+    if (!target) return;
+    const frame = requestAnimationFrame(() =>
+      target.scrollIntoView({ behavior: "smooth", block: "start" }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [open, focus, overview]);
 
   const goToBilling = () => {
     onOpenChange(false);
@@ -132,7 +163,7 @@ export function PlanSelectionModal({ open, onOpenChange, reason }: Props) {
             loads or for an account with no branches resolved yet.
           */}
           {overview && overview.branches.length > 0 && (
-            <section className="mt-14 border-t border-white/10 pt-10">
+            <section ref={topUpRef} className="mt-14 border-t border-white/10 pt-10">
               <h3 className="text-center text-xl font-bold sm:text-2xl">
                 Our pay as you go packages
               </h3>

@@ -84,8 +84,8 @@ export async function sendTrialEndingEmail(
     `they are, and your church carries on free with the KJV hands-free Bible.
 
 ` +
-    `Upgrading keeps the rest: every Bible version, lower thirds, sermons, PowerPoint ` +
-    `import, the cloud collections and more hours each month.
+    `Upgrading keeps the rest: every Bible version, sermons, the cloud collections and ` +
+    `more hours each month.
 
 ` +
     `Choose a plan: ${upgradeUrl}
@@ -102,9 +102,87 @@ export async function sendTrialEndingEmail(
       <h2 style="margin:0 0 16px">Your free trial ends ${escapeHtml(when)}</h2>
       <p>Hello ${escapeHtml(firstName || 'there')},</p>
       <p><strong>Nothing disappears when it does.</strong> Your projects, songs and media stay exactly where they are, and your church carries on free with the KJV hands-free Bible.</p>
-      <p>Upgrading keeps the rest: every Bible version, lower thirds, sermons, PowerPoint import, the cloud collections and more hours each month.</p>
+      <p>Upgrading keeps the rest: every Bible version, sermons, the cloud collections and more hours each month.</p>
       <p style="margin:24px 0"><a href="${escapeHtml(upgradeUrl)}" style="display:inline-block;padding:12px 20px;background:#6d28d9;color:#fff;text-decoration:none;border-radius:8px">Choose a plan</a></p>
       <p style="color:#6b7280;font-size:13px">If you would rather stay on the free plan, you need do nothing at all.</p>
+    </div>`,
+  });
+}
+
+/**
+ * Hands-free Bible hours running low, or spent, to the owner's inbox.
+ *
+ * The in-app notices for hours have always existed and have the same hole the
+ * trial notices had: they reach a church only if somebody is looking at
+ * Q-worship. Hours, worse than a trial date, run out DURING a service — and
+ * the refusal that follows happens at the moment somebody presses listen in
+ * front of a congregation. So this is the half that reaches a person who is
+ * not watching the screen, in time to act before Sunday.
+ *
+ * Deliberately NOT a threat, and not a bill. Nothing else stops working: the
+ * church keeps its songs, its projection, its order of service and its
+ * on-screen Bible. Only the hands-free listening is paused. Saying otherwise
+ * to sell a top-up would be a lie we would have to keep telling.
+ *
+ * `trialRun` changes the one fact that matters for what to do next. A church
+ * counted over a calendar month gets its allowance back on the 1st, so
+ * waiting is a real option and the mail says so. A church inside its trial
+ * has ONE budget for the whole thirty days and nothing resets, so telling it
+ * to wait for the month would be false.
+ */
+export async function sendHoursEmail(
+  to: string,
+  firstName: string | undefined,
+  options: {
+    state: "low" | "exhausted";
+    churchName: string;
+    remainingHours?: number;
+    allowanceHours: number;
+    trialRun: boolean;
+    buyUrl: string;
+  },
+) {
+  const { state, churchName, remainingHours = 0, allowanceHours, trialRun, buyUrl } = options;
+  const spent = state === "exhausted";
+
+  const subject = spent
+    ? `${churchName} has used its hands-free Bible hours`
+    : `${churchName} is running low on hands-free Bible hours`;
+
+  const headline = spent
+    ? `${churchName} has used all ${allowanceHours} of its hands-free Bible hours.`
+    : `${churchName} has ${remainingHours.toFixed(1)} of its ${allowanceHours} hands-free Bible hours left.`;
+
+  // What happens if they do nothing — the honest answer, and it differs.
+  const ifNothing = trialRun
+    ? "Your trial's hours are a single budget for the whole thirty days, so they will not refill before it ends. When the trial finishes, your church moves to the free plan and gets a fresh allowance every month."
+    : "Your allowance refills on the 1st of next month, so you can also simply wait.";
+
+  const stillWorks =
+    "Everything else carries on as normal — your songs, projection, order of service and the on-screen Bible are all untouched. Only the hands-free listening is paused.";
+
+  const action = spent
+    ? "Buy more hours to start listening again"
+    : "Top up now so a service is never interrupted";
+
+  const text =
+    `Hello ${firstName || "there"},\n\n` +
+    `${headline}\n\n` +
+    `${stillWorks}\n\n` +
+    `${ifNothing}\n\n` +
+    `${action}: ${buyUrl}\n`;
+
+  await createTransport().sendMail({
+    from: sender(),
+    to: { address: to, name: firstName || to },
+    subject,
+    text,
+    html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#111111">
+      <h2 style="margin:0 0 16px">${escapeHtml(headline)}</h2>
+      <p>Hello ${escapeHtml(firstName || "there")},</p>
+      <p><strong>${escapeHtml(stillWorks)}</strong></p>
+      <p>${escapeHtml(ifNothing)}</p>
+      <p style="margin:24px 0"><a href="${escapeHtml(buyUrl)}" style="display:inline-block;padding:12px 20px;background:#6d28d9;color:#fff;text-decoration:none;border-radius:8px">${escapeHtml(action)}</a></p>
     </div>`,
   });
 }
@@ -189,4 +267,48 @@ export async function sendAdminCredentialsEmail(
 
 function escapeHtml(value: string) {
   return value.replace(/[&<>'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]!);
+}
+
+/**
+ * A paid third party has stopped serving us, sent to an admin's inbox.
+ *
+ * The exception to this product sending no billing email, and the reason is
+ * the failure mode: an in-app notice reaches somebody only if they open
+ * Q-worship, and the morning this matters most is the one where nobody does.
+ * When Deepgram refuses, hands-free Bible is dead in every church
+ * simultaneously, and the alternative to an email is a congregation finding
+ * out before the people who can pay the bill.
+ *
+ * Deliberately plain: what broke, what stopped working, what the vendor said.
+ * No marketing, no link to our own product -- the action is on another
+ * company's dashboard, and whoever reads this knows where.
+ */
+export async function sendVendorCreditEmail(
+  to: string,
+  firstName: string | undefined,
+  options: { vendor: string; headline: string; impact: string; detail?: string },
+) {
+  const { vendor, headline, impact, detail } = options;
+  const subject = `Action needed: ${vendor} has stopped serving Q-worship`;
+
+  const text =
+    `Hello ${firstName || "there"},\n\n` +
+    `${headline}.\n\n` +
+    `${impact}\n\n` +
+    (detail ? `The service said: ${detail}\n\n` : "") +
+    `This will not resolve on its own. Check the ${vendor} account.\n`;
+
+  await createTransport().sendMail({
+    from: sender(),
+    to: { address: to, name: firstName || to },
+    subject,
+    text,
+    html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#111111">
+      <h2 style="margin:0 0 16px;color:#b91c1c">${escapeHtml(headline)}</h2>
+      <p>Hello ${escapeHtml(firstName || "there")},</p>
+      <p><strong>${escapeHtml(impact)}</strong></p>
+      ${detail ? `<p style="color:#555">The service said: ${escapeHtml(detail)}</p>` : ""}
+      <p>This will not resolve on its own. Check the ${escapeHtml(vendor)} account.</p>
+    </div>`,
+  });
 }

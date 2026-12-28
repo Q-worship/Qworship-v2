@@ -61,7 +61,38 @@ export interface HFBProjectedVerse {
 }
 
 /** QUOTE MODE (trial): a verse the pastor appears to be quoting, awaiting operator confirmation. */
-export type HFBSubMode = 'reference' | 'quote';
+export type HFBSubMode = 'reference' | 'quote' | 'contextual';
+
+/**
+ * CONTEXTUAL MODE: one of the thematic engine's ranked candidates.
+ *
+ * Deliberately NOT an HFBSuggestedVerse. A verbatim suggestion claims the
+ * preacher is reading this verse and carries a real confidence derived from
+ * how many consecutive words matched; this claims only that the verse is
+ * related, and its similarity score stays on the server. What the operator is
+ * shown instead is how long it has been held, which is a measured fact.
+ */
+export interface HFBContextualVerse {
+  book: string;
+  chapter: number;
+  verse: number;
+  reference: string;
+  /** Verse text, always KJV — the only translation the index is built from. */
+  text: string;
+  /** Consecutive windows of speech it has held near the top. */
+  windowsHeld: number;
+  heldMs: number;
+}
+
+/** CONTEXTUAL MODE: activity, deliberately carrying no reference. */
+export interface HFBContextualProgress {
+  /** Evidence held by the best verse that has not yet earned the screen. */
+  forming: number;
+  /** What `forming` counts towards. */
+  needed: number;
+  /** The last window was skipped: the speaker is reciting, not teaching. */
+  reciting: boolean;
+}
 
 export interface HFBSuggestedVerse {
   book: string;
@@ -274,6 +305,19 @@ interface HFBStore {
   setHfbSuggestedVerse: (
     suggestion: HFBSuggestedVerse | null | ((prev: HFBSuggestedVerse | null) => HFBSuggestedVerse | null),
   ) => void;
+
+  // CONTEXTUAL MODE
+  /** Ranked, at most three. Empty is the normal answer, not a failure. */
+  hfbContextualVerses: HFBContextualVerse[];
+  setHfbContextualVerses: (verses: HFBContextualVerse[]) => void;
+  /**
+   * Whether the engine is getting anywhere, with no claim about what.
+   *
+   * Exists because an empty panel could not be told apart from a dead one, and
+   * the engine needs two windows of agreement before it may speak at all.
+   */
+  hfbContextualProgress: HFBContextualProgress;
+  setHfbContextualProgress: (progress: HFBContextualProgress) => void;
   
   // Connection state
   hfbConnectionStatus: "idle" | "connecting" | "ready" | "reconnecting" | "disconnected";
@@ -334,7 +378,16 @@ export const useHFBStore = create<HFBStore>((set, get) => ({
   setHfbStrictMode: (strict) => set({ hfbStrictMode: strict }),
 
   hfbSubMode: 'reference',
-  setHfbSubMode: (mode) => set({ hfbSubMode: mode, hfbSuggestedVerse: null }),
+  setHfbSubMode: (mode) => set({
+    hfbSubMode: mode,
+    hfbSuggestedVerse: null,
+    hfbContextualVerses: [],
+    hfbContextualProgress: { forming: 0, needed: 0, reciting: false },
+  }),
+  hfbContextualVerses: [],
+  setHfbContextualVerses: (verses) => set({ hfbContextualVerses: verses }),
+  hfbContextualProgress: { forming: 0, needed: 0, reciting: false },
+  setHfbContextualProgress: (progress) => set({ hfbContextualProgress: progress }),
   hfbSuggestedVerse: null,
   setHfbSuggestedVerse: (suggestion) => set((state) => ({
     hfbSuggestedVerse: typeof suggestion === 'function' ? suggestion(state.hfbSuggestedVerse) : suggestion,
@@ -518,6 +571,8 @@ export const useHFBStore = create<HFBStore>((set, get) => ({
     hfbDetectedVerses: [],
     hfbCurrentProjected: null,
     hfbSuggestedVerse: null,
+    hfbContextualVerses: [],
+    hfbContextualProgress: { forming: 0, needed: 0, reciting: false },
     hfbLastLatencyMs: null,
     hfbLastLatencySource: null,
   })

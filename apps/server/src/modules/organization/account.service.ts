@@ -239,7 +239,35 @@ export interface HourUsage {
  */
 function trialUsageWindow(account: IAccount): Date | null {
   if (!isTrialing(account)) return null;
-  return account.trialStartedAt ? new Date(account.trialStartedAt) : null;
+  if (!account.trialStartedAt) return null;
+
+  const started = new Date(account.trialStartedAt);
+
+  /*
+    NEVER REACH BACK BEFORE THE ACCOUNT EXISTED.
+
+    `trialStartedAt` is not always when a trial began here. An account
+    migrated from the legacy user flags inherits the OWNER'S old
+    `trialStartDate` (see `trialGrantFor`), which can be months before this
+    product metered anything at all. Summing sessions from that date against
+    a two-hour budget charged churches for hours they used when there was no
+    allowance to spend and nobody had agreed to one — they arrived at the
+    billing system already exhausted, having done nothing since.
+
+    `createdAt` is the honest floor: the account is the thing that holds an
+    allowance, so before it existed there was nothing to spend. For a genuine
+    new trial the two are the same moment and this changes nothing.
+
+    Deliberately a read-time clamp rather than a migration. It fixes every
+    affected church at once including ones nobody has found yet, it cannot be
+    undone wrongly, and it leaves the session history intact — those rows are
+    the record of what was actually transcribed, and they are not the thing
+    that was wrong.
+  */
+  const accountCreated = (account as IAccount & { createdAt?: Date }).createdAt;
+  if (accountCreated && new Date(accountCreated) > started) return new Date(accountCreated);
+
+  return started;
 }
 
 /**

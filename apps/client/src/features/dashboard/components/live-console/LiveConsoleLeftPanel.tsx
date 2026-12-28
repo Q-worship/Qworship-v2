@@ -1,4 +1,4 @@
-import { BookOpen, Music, X, Mic, MicOff, Quote } from "lucide-react";
+import { BookOpen, Music, X, Mic, MicOff, Quote, Sparkles } from "lucide-react";
 import qworshipLogo from "@assets/Group 1_1753843572404.png";
 import { useLiveConsoleStore } from "../../hooks/useLiveConsoleStore";
 import { InlineBibleBrowser } from "../InlineBibleBrowser";
@@ -8,6 +8,7 @@ import { useRef, useEffect } from "react";
 import { useHFBStore } from "../../hooks/useHFBStore";
 import { useBibleProjectionStore } from "@/stores/useBibleProjectionStore";
 import { HFBQuoteSuggestionPill } from "./HFBQuoteSuggestionPill"; // QUOTE MODE (trial)
+import { HFBContextualSuggestions } from "./HFBContextualSuggestions"; // CONTEXTUAL MODE
 
 interface LeftPanelProps {
   bibleProps: any;
@@ -201,7 +202,7 @@ export function LiveConsoleLeftPanel({ bibleProps, songProps, liveWindow }: Left
             {/* QUOTE MODE (trial): HFB sub-mode toggle */}
             <div
               className="ml-auto flex items-center rounded border border-gray-800 bg-[#0d0d1a] p-0.5"
-              title="Reference: project spoken references. Quote: suggest verses the speaker is quoting for you to confirm."
+              title="Reference: project spoken references. Quote: suggest verses the speaker is quoting. Related: suggest verses about what the speaker is discussing. Nothing projects without you."
             >
               <button
                 onClick={() => hfbStore.setHfbSubMode('reference')}
@@ -223,6 +224,20 @@ export function LiveConsoleLeftPanel({ bibleProps, songProps, liveWindow }: Left
               >
                 <Quote className="w-2 h-2" />
                 Quote
+              </button>
+              {/* CONTEXTUAL MODE: a third sub-mode, not a setting on Quote.
+                  The two engines answer different questions and must not look
+                  like degrees of the same one. */}
+              <button
+                onClick={() => hfbStore.setHfbSubMode('contextual')}
+                className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider transition-all ${
+                  hfbStore.hfbSubMode === 'contextual'
+                    ? 'bg-[#A78BFA]/20 text-[#A78BFA]'
+                    : 'text-gray-600 hover:text-gray-400'
+                }`}
+              >
+                <Sparkles className="w-2 h-2" />
+                Related
               </button>
             </div>
           </div>
@@ -351,6 +366,15 @@ export function LiveConsoleLeftPanel({ bibleProps, songProps, liveWindow }: Left
                 <HFBQuoteSuggestionPill
                   onConfirm={() => { void hfb.confirmQuoteSuggestion(); }}
                   onDismiss={hfb.dismissQuoteSuggestion}
+                />
+              </div>
+            )}
+            {/* CONTEXTUAL MODE: up to three ranked, operator projects one */}
+            {hfbStore.hfbSubMode === 'contextual' && (
+              <div className="px-2 pt-1.5 shrink-0">
+                <HFBContextualSuggestions
+                  onProject={(verse) => { void hfb.projectContextualSuggestion(verse); }}
+                  onDismiss={hfb.dismissContextualSuggestions}
                 />
               </div>
             )}

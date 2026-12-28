@@ -22,7 +22,10 @@ import {
 import { parseBibleVersionCommand } from "../data/bibleTranslations";
 import { useBibleRAMCache } from "./useBibleRAMCache";
 import { useHFBQuoteMode } from "./useHFBQuoteMode"; // QUOTE MODE (trial)
+import { useHFBContextualMode } from "./useHFBContextualMode"; // CONTEXTUAL MODE
 import { db } from "@/lib/db";
+import { useUpgradePrompt } from "@/components/upgrade/UpgradeContext";
+import { useCapabilities } from "@/hooks/useCapabilities";
 
 interface UseHandsfreeBibleProps {
   liveWindow: Window | null;
@@ -41,6 +44,10 @@ export const useHandsfreeBible = ({
   const effectivePanelActive = isPanelActive || isLeftPanelHfbActive;
 
   const { toast } = useToast();
+  // Both mounted at the app root, so the Live Console and the dashboard
+  // widget share one dialog rather than each growing their own.
+  const { openHoursNotice } = useUpgradePrompt();
+  const { trialExpired } = useCapabilities();
   const setHfbConnectionStatus = useHFBStore(
     (state) => state.setHfbConnectionStatus,
   );
@@ -1100,6 +1107,18 @@ export const useHandsfreeBible = ({
     },
   });
 
+  // CONTEXTUAL MODE: the thematic engine's candidates, projected through the
+  // same path for the same reason.
+  const contextualMode = useHFBContextualMode({
+    projectVerse: (book, chapter, verse, text) => {
+      const versionKey = selectedBibleVersionRef.current.toLowerCase();
+      handleBibleMatch({
+        commandType: "contextual_confirm",
+        result: { book, chapter, verses: [{ verse, text, [versionKey]: text }] },
+      });
+    },
+  });
+
   const {
     connect,
     disconnect,
@@ -1115,9 +1134,13 @@ export const useHandsfreeBible = ({
       console.info("[HFB] Socket connected/reconnected — resetting sequence and server clock tracking");
       lastServerProjectionSequenceRef.current = 0;
       lastServerProjectionAtRef.current = 0;
-      sendHfbSubModeToServer(useHFBStore.getState().hfbSubMode); // QUOTE MODE (trial)
+      // Re-announce the sub-mode: a reconnected server knows nothing of it,
+      // and a silent engine looks identical to one with nothing to say.
+      sendHfbSubModeToServer(useHFBStore.getState().hfbSubMode);
     },
     onVerseSuggestion: quoteMode.onServerSuggestion, // QUOTE MODE (trial)
+    onThematicSuggestions: contextualMode.onServerSuggestions, // CONTEXTUAL MODE
+    onThematicProgress: contextualMode.onServerProgress, // CONTEXTUAL MODE
     onBibleMatch: (data: any) => {
       resetInactivityTimer();
       handleBibleMatch(data);
@@ -1362,12 +1385,11 @@ export const useHandsfreeBible = ({
      *
      * Deliberately loud: a church that loses hands-free Bible mid-service must
      * find out from the product, not from noticing the verses stopped moving.
-     * The warning and grace notices stay on screen longer than a normal toast
-     * because whoever needs to act on them is running a service, not watching
-     * the corner of a screen.
+     * Every one of them opens a dialog, because whoever needs to act on it is
+     * running a service and will not be watching the corner of a screen.
      */
     onAllowance: (notice) => {
-      if (notice.level === "stopped") {
+      if (notice.level === "stopped" || notice.level === "blocked") {
         // The server has refused or ended the stream, so listening has ended too. This used to
         // only change the status text: the button stayed on "Stop" with a green "Listening"
         // light and the microphone stayed open, while nothing was being transcribed - the
@@ -1386,21 +1408,44 @@ export const useHandsfreeBible = ({
         setMicrophoneStatus("Hours used up");
         setDetectedCommands(notice.message);
       }
-      toast({
-        title:
-          notice.level === "warning"
-            ? "Hands-free Bible hours running low"
-            : notice.level === "grace"
-              ? "Hours used up — grace period"
-              : "Hands-free Bible stopped",
-        description: notice.message,
-        variant: notice.level === "warning" ? "default" : "destructive",
-        duration: notice.level === "warning" ? 10000 : 20000,
-      });
+
+      /*
+        All four get the dialog, mid-service included.
+
+        These used to split: a refusal to START opened a dialog, and anything
+        reaching a church mid-service stayed a toast on the grounds that a
+        dialog over a live screen is worse than the problem it describes. The
+        design decided the other way and the asymmetry is why — a dismissed
+        dialog costs a click, a toast nobody read costs the stream in the
+        middle of a sermon. Nothing here stops anything: the stream keeps
+        running behind it and the grace window keeps counting, so the cost of
+        being wrong is only the click.
+      */
+      if (notice.level === "warning") {
+        openHoursNotice({
+          kind: "low",
+          message: notice.message,
+          remainingHours: notice.remainingHours,
+        });
+        return;
+      }
+
+      if (notice.level === "grace") {
+        openHoursNotice({ kind: "grace", message: notice.message, trialRun: notice.trialRun });
+        return;
+      }
+
+      // `blocked` and `stopped` share a card. They are not the same event —
+      // turned away at the door, against cut off after the grace ran out —
+      // but the design draws one "you have used up all your hours", and the
+      // server's own sentence is what differs between them.
+      openHoursNotice({ kind: "spent", message: notice.message, trialRun: notice.trialRun });
     },
   });
 
-  // QUOTE MODE (trial): keep the server's matcher in step with the toggle.
+  // Keep the server's engines in step with the toggle. One message covers
+  // both: quote and contextual are mutually exclusive on the server because
+  // they are one panel to the operator.
   const hfbSubMode = useHFBStore((s) => s.hfbSubMode);
   useEffect(() => {
     sendHfbSubModeToServer(hfbSubMode);
@@ -1635,6 +1680,25 @@ export const useHandsfreeBible = ({
       setMicrophoneStatus("Idle");
       setDetectedCommands("Stopped listening");
     } else {
+      /*
+        A lapsed trial is explained before anything starts.
+
+        The socket only ever refuses on HOURS, so an account whose trial has
+        ended but still has hours would otherwise open a stream the plan no
+        longer covers — and one with no hours would be told about hours when
+        the real answer is that the trial finished. Checked here, where the
+        request begins, so nothing is started and the microphone is never
+        opened.
+
+        Only `trialExpired` counts as ended. A church SETTLED onto free is a
+        customer in good standing with its own two hours a month, and treating
+        that as expired is the exact mistake this product has made before.
+      */
+      if (trialExpired) {
+        openHoursNotice({ kind: "trialEnded" });
+        return;
+      }
+
       const attemptId = ++connectionAttemptRef.current;
       listeningRequestedAtRef.current = performance.now();
       firstPartialSeenRef.current = false;
@@ -1715,6 +1779,9 @@ export const useHandsfreeBible = ({
     // QUOTE MODE (trial)
     confirmQuoteSuggestion: quoteMode.confirmSuggestion,
     dismissQuoteSuggestion: quoteMode.dismissSuggestion,
+    // CONTEXTUAL MODE
+    projectContextualSuggestion: contextualMode.projectSuggestion,
+    dismissContextualSuggestions: contextualMode.dismissSuggestions,
   };
 };
 

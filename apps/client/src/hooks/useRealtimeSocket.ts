@@ -43,12 +43,26 @@ interface RealtimeSocketProps {
    * intervene.
    */
   onAllowance?: (notice: {
-    level: "warning" | "grace" | "stopped";
+    /**
+     * `blocked` is a refusal to START — nobody is mid-sentence. `stopped` is
+     * a stream already cut after its grace ran out, DURING a service. Both
+     * open the same dialog now, but they are not the same sentence, and the
+     * server has always sent them as two message types; they used to be
+     * collapsed here, which left the client unable to tell a church turned
+     * away at the door from one cut off mid-sermon.
+     */
+    level: "warning" | "grace" | "stopped" | "blocked";
     message: string;
     remainingHours?: number;
     graceMinutes?: number;
     allowanceHours?: number;
     usedHours?: number;
+    /**
+     * Whether the allowance is a trial's, which never refills with the month.
+     * Absent from older servers, so a caller must treat undefined as "do not
+     * claim either way" rather than as false.
+     */
+    trialRun?: boolean;
   }) => void;
   /** QUOTE MODE (trial) */
   onVerseSuggestion?: (data: {
@@ -66,6 +80,41 @@ interface RealtimeSocketProps {
       matchedText: string;
     };
     serverDetectedAt?: number;
+  }) => void;
+  /**
+   * CONTEXTUAL MODE: the thematic engine's ranked candidates, or an empty list
+   * when it has nothing — which is the normal answer and means "clear the
+   * panel", not "no message arrived". A separate callback from
+   * `onVerseSuggestion` because the two say different things: that one says
+   * the preacher is READING this verse, this one only says it is related.
+   */
+  onThematicSuggestions?: (data: {
+    seq: number;
+    matchedVersion: string;
+    suggestions: Array<{
+      book: string;
+      chapter: number;
+      verse: number;
+      text: string;
+      /** Consecutive windows of speech this verse has held near the top. */
+      windowsHeld: number;
+      /** How long it has been held, for "held 40s". Never a percentage. */
+      heldMs: number;
+    }>;
+    serverDetectedAt?: number;
+  }) => void;
+  /**
+   * CONTEXTUAL MODE: whether the engine is getting anywhere, with no claim
+   * about WHAT. `forming` is evidence held by the most promising verse that has
+   * not yet earned the screen, `needed` the gate it is counting towards, and
+   * `reciting` whether the last window was skipped for being too close to the
+   * speech. Separate from onThematicSuggestions on purpose: that drives the
+   * panel's dwell, this only says whether anything is happening.
+   */
+  onThematicProgress?: (data: {
+    forming: number;
+    needed: number;
+    reciting: boolean;
   }) => void;
   onNavigation?: (
     commandType: string,
@@ -92,6 +141,8 @@ export const useRealtimeSocket = ({
   onAllowance,
   onNavigation,
   onVerseSuggestion,
+  onThematicSuggestions,
+  onThematicProgress,
 }: RealtimeSocketProps) => {
   const socketRef = useRef<WebSocket | null>(null);
   const pendingAudioRef = useRef<Int16Array[]>([]);
@@ -120,6 +171,8 @@ export const useRealtimeSocket = ({
   onAllowance,
     onNavigation,
     onVerseSuggestion,
+    onThematicSuggestions,
+    onThematicProgress,
   });
 
   // Update refs on every render
@@ -139,6 +192,8 @@ export const useRealtimeSocket = ({
   onAllowance,
       onNavigation,
       onVerseSuggestion,
+      onThematicSuggestions,
+      onThematicProgress,
     };
   });
 
@@ -243,6 +298,16 @@ export const useRealtimeSocket = ({
           case "verse_suggestion":
             cb.onVerseSuggestion?.(data);
             break;
+          // CONTEXTUAL MODE. An empty `suggestions` is meaningful: the engine
+          // has nothing, or the operator has left the mode, and the panel
+          // should clear rather than hold a theme the preacher has moved on
+          // from.
+          case "thematic_suggestions":
+            cb.onThematicSuggestions?.(data);
+            break;
+          case "thematic_progress":
+            cb.onThematicProgress?.(data);
+            break;
           // The three allowance notices, in the order a church meets them:
           // running low, out but still running on grace, and stopped. They are
           // surfaced through one callback with a severity so a caller can pick
@@ -259,7 +324,12 @@ export const useRealtimeSocket = ({
           case "allowance_stopped":
             console.error("[RealtimeSocket] Allowance enforced:", data.message);
             allowanceStopHeard = true;
-            cb.onAllowance?.({ level: "stopped", message: data.message, ...data });
+            cb.onAllowance?.({
+              // Both end listening; only the first is a refusal to start.
+              level: data.type === "allowance_blocked" ? "blocked" : "stopped",
+              message: data.message,
+              ...data,
+            });
             break;
           case "error":
             console.error("[RealtimeSocket] Server error:", data.message);
@@ -417,8 +487,14 @@ export const useRealtimeSocket = ({
     }
   }, []);
 
-  /** QUOTE MODE (trial): tell the server whether to run the KJV quote matcher. */
-  const setHfbSubMode = useCallback((mode: "reference" | "quote") => {
+  /**
+   * Tell the server which hands-free sub-mode to run.
+   *
+   * "quote" runs the verbatim KJV matcher, "contextual" runs the thematic
+   * engine, "reference" runs neither. They are mutually exclusive on the
+   * server because they are one panel to the operator.
+   */
+  const setHfbSubMode = useCallback((mode: "reference" | "quote" | "contextual") => {
     const message = JSON.stringify({ type: "set_hfb_sub_mode", mode });
     if (socketRef.current?.readyState === WebSocket.OPEN) {
       socketRef.current.send(message);

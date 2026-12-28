@@ -5,6 +5,7 @@ import { BibleService } from "./bible.service.js";
 import { FastBibleParser } from "./fast-bible-parser.js";
 import { isBibleVersionCode } from "./bible-translations.js";
 import { kjvQuoteIndex, normalizeQuoteText } from "./handsfreeBible/kjvQuoteIndex.js";
+import { ThematicEngine } from "./semantic/thematicEngine.js";
 import jwt from "jsonwebtoken";
 import type { IncomingMessage } from "http";
 import { getJwtSecret } from "../auth/auth.middleware.js";
@@ -218,14 +219,59 @@ async function notifyLowHours(
     const { Organization } = await import("../organization/organization.model.js");
     const { Account } = await import("../organization/account.model.js");
     const { notifyHoursLow } = await import("../billing/billing.notify.js");
+    const { hourUsage } = await import("../organization/account.service.js");
 
     const church = await Organization.findById(guard.organizationId).select("accountId name").lean();
     if (!church?.accountId) return;
     const account = await Account.findById(church.accountId);
     if (!account) return;
-    await notifyHoursLow(account, church.name, remainingHours);
+    // Asked for, not assumed: `hourUsage` is what decides whether this church
+    // is counted over a calendar month or its trial window, and the email
+    // says different things about waiting in each case. The claim that stops
+    // one email per session is keyed on it too.
+    const usage = await hourUsage(account, guard.organizationId);
+    await notifyHoursLow(account, church.name, remainingHours, {
+      organizationId: String(guard.organizationId),
+      period: usage.period,
+      allowanceHours: guard.allowanceHours,
+    });
   } catch (error) {
     console.error("[Usage] Could not record a low-hours notice:", error);
+  }
+}
+
+/**
+ * Tells the owner their church was turned away before it started.
+ *
+ * Fire-and-forget, and deliberately NOT awaited by the refusal path: the
+ * socket must send its reason and close whatever a notification does. A
+ * church that cannot start is already waiting at a microphone.
+ */
+async function notifyRefused(
+  organizationId: string | { toString(): string },
+  churchName: string,
+  allowanceHours: number,
+  period: string,
+): Promise<void> {
+  const orgId = String(organizationId);
+  try {
+    const { Organization } = await import("../organization/organization.model.js");
+    const { Account } = await import("../organization/account.model.js");
+    const { notifyHoursExhausted } = await import("../billing/billing.notify.js");
+
+    const church = await Organization.findById(orgId).select("accountId").lean();
+    if (!church?.accountId) return;
+    const account = await Account.findById(church.accountId);
+    if (!account) return;
+    // The period comes from the allowance the caller already read, so this
+    // does not ask the database a second time for something just computed.
+    await notifyHoursExhausted(account, churchName, {
+      organizationId: orgId,
+      period,
+      allowanceHours,
+    });
+  } catch (error) {
+    console.error("[Usage] Could not record a refusal notice:", error);
   }
 }
 
@@ -377,6 +423,7 @@ export function setupAudioSocket(server: Server) {
         if (verdict.state === "warn") {
           ws.send(JSON.stringify({
             type: "allowance_warning",
+            trialRun: guard?.isTrialRun ?? false,
             remainingHours: Number(verdict.remainingHours.toFixed(2)),
             message: `${guard?.churchName ?? "This church"} has ${verdict.remainingHours.toFixed(1)} hours left this month.`,
           }));
@@ -388,8 +435,13 @@ export function setupAudioSocket(server: Server) {
         if (verdict.state === "grace") {
           ws.send(JSON.stringify({
             type: "allowance_exhausted",
+            trialRun: guard?.isTrialRun ?? false,
             graceMinutes: verdict.graceMinutes,
-            message: `This month's hands-free Bible hours are used up. The service keeps running for ${verdict.graceMinutes} more minutes — buy more hours to continue after that.`,
+            // A trial's hours are one budget for the whole run, so "this
+            // month's" would be wrong for it in both words and meaning.
+            message: guard?.isTrialRun
+              ? `Your trial's hands-free Bible hours are used up. The service keeps running for ${verdict.graceMinutes} more minutes — upgrade or buy more hours to continue after that.`
+              : `This month's hands-free Bible hours are used up. The service keeps running for ${verdict.graceMinutes} more minutes — buy more hours to continue after that.`,
           }));
           // The Emergency Sunday Buffer: the grace window is what keeps the
           // service on air, and this puts a top-up in the owner's hand while
@@ -400,7 +452,10 @@ export function setupAudioSocket(server: Server) {
         // state === "stop"
         ws.send(JSON.stringify({
           type: "allowance_stopped",
-          message: "This month's hands-free Bible hours, and the grace period, are used up. Buy more hours to start again.",
+          trialRun: guard?.isTrialRun ?? false,
+          message: guard?.isTrialRun
+            ? "Your trial's hands-free Bible hours, and the grace period, are used up. Upgrade or buy more hours to start again."
+            : "This month's hands-free Bible hours, and the grace period, are used up. Buy more hours to start again.",
         }));
       } catch {
         // The socket is going away anyway; a failed notice must not throw here.
@@ -449,15 +504,37 @@ export function setupAudioSocket(server: Server) {
                   type: "allowance_blocked",
                   allowanceHours: allowance.allowanceHours,
                   usedHours: allowance.usedHours,
-                  message: `${allowance.churchName} has used all ${allowance.allowanceHours} hands-free Bible hours for this month. Buy more hours to start again.`,
+                  // Lets the client say whether waiting would help. A trial's
+                  // hours do not refill with the month, so the dialog must
+                  // not offer that as a way out.
+                  trialRun: allowance.period === "trial",
+                  message: allowance.period === "trial"
+                    ? `${allowance.churchName} has used all ${allowance.allowanceHours} hands-free Bible hours included with the trial. Upgrade or buy more hours to start again.`
+                    : `${allowance.churchName} has used all ${allowance.allowanceHours} hands-free Bible hours for this month. Buy more hours to start again.`,
                 }));
               } catch {}
+              // Not awaited: the socket owes this church a reason and a
+              // close, and neither may wait on a mailer. The notice is
+              // claimed once per allowance period, so the retries that
+              // follow a refusal do not become a run of identical emails.
+              void notifyRefused(
+                organizationId,
+                allowance.churchName,
+                allowance.allowanceHours,
+                allowance.period,
+              );
               ws.close(4402, "Monthly hours used up");
               return;
             }
             guard = candidate;
           }
         }
+
+        // The sermon recorder was built before the church was known — it has
+        // to exist from the first utterance — so it is told here. Same
+        // resolution as the meter uses, so a sermon and the hours it consumed
+        // are attributed to the same church or to neither.
+        sermonRecorder?.setOrganization(organizationId ? String(organizationId) : null);
 
         const recorder = new UsageRecorder(String(userId), organizationId);
         await recorder.start();
@@ -545,6 +622,106 @@ export function setupAudioSocket(server: Server) {
       quoteRecentWords = [...quoteRecentWords, ...normalizeQuoteText(finalText)].slice(-QUOTE_HISTORY_WORDS);
     };
 
+    // ── CONTEXTUAL MODE ───────────────────────────────────────────────────
+    //
+    // The second engine. Quote mode asks "is he READING this verse" from word
+    // overlap; this asks "what is relevant to what he is DISCUSSING" from
+    // meaning, and answers far less often. A separate message type, because
+    // the client must be able to tell them apart: a verbatim pill says "he is
+    // reading this", a contextual one only says "related", and an operator who
+    // cannot see which is which will trust neither.
+    //
+    // A TOGGLED MODE reached by voice, exactly as quote mode is -- the
+    // decision recorded in docs/CONTEXTUAL_SCRIPTURE_SUGGESTIONS.md after the
+    // typed topical search was built and reverted.
+    //
+    // NOTHING HERE PROJECTS. It sends candidates; the operator confirms one,
+    // and confirmation goes down the same path a confirmed quote takes.
+    let contextualModeEnabled = false;
+    let contextualEngine: ThematicEngine | null = null;
+    let contextualSequence = 0;
+    /** What was last sent, so the panel is not told the same thing twice. */
+    let contextualLastSent = "";
+    /** Last progress state sent, so an unchanged one is not resent. */
+    let contextualLastProgress = "";
+
+    /**
+     * Feed one FINALISED utterance to the engine.
+     *
+     * Finals only, unlike quote mode. A partial is a few words of a sentence,
+     * and this engine reasons over roughly a minute of speech: a partial would
+     * add cost without changing the answer. It is also what the corpus replay
+     * measures, so live behaviour and measured behaviour stay the same thing.
+     *
+     * Deliberately not awaited. An evaluation is an embedding plus a scan of
+     * 31,103 vectors, and the audio socket must never wait on it. Re-entry is
+     * safe without a lock: `observeUtterance` resets its stride counter before
+     * it awaits, so an utterance arriving mid-search returns the current set
+     * instead of starting a second one.
+     */
+    const runContextual = (finalText: string) => {
+      const engine = contextualEngine;
+      if (!contextualModeEnabled || !engine) return;
+      // Counted before the call so the log can say whether THIS utterance
+      // crossed a stride or merely accumulated. Without it the engine is
+      // completely silent about its own progress, and the first live test
+      // could not tell "not enough speech yet" from "not wired up".
+      const scoredBefore = engine.evaluations;
+      void engine
+        .observeUtterance(finalText)
+        .then((suggestions) => {
+          if (engine.evaluations > scoredBefore) {
+            console.log(
+              `[Contextual] window ${engine.evaluations} scored; ` +
+                `${engine.tracked} verses building evidence; ` +
+                `${suggestions.length} ready to show` +
+                `${engine.evaluations < 3 ? " (needs 3 windows before anything can surface)" : ""}`,
+            );
+          }
+          // The operator may have left the mode while this was in flight.
+          if (!contextualModeEnabled || contextualEngine !== engine) return;
+          // Progress BEFORE suggestions, and on its own message type.
+          //
+          // It must not ride on `thematic_suggestions`: that message drives the
+          // panel's minimum dwell, and a progress tick arriving every stride
+          // would churn it. The two answer different questions -- what to show,
+          // and whether anything is happening at all.
+          //
+          // Sent on change only. Between strides nothing has moved, and a
+          // panel that re-renders on an unchanged state is just noise on the
+          // wire.
+          const progress = engine.progress;
+          const progressKey = `${progress.forming}/${progress.needed}:${progress.reciting}`;
+          if (progressKey !== contextualLastProgress) {
+            contextualLastProgress = progressKey;
+            ws.send(JSON.stringify({ type: "thematic_progress", ...progress }));
+          }
+
+          const key = suggestions.map((s) => `${s.book} ${s.chapter}:${s.verse}`).join("|");
+          // Send a change, including a change to nothing -- otherwise the
+          // panel keeps showing a theme the preacher has left. Resending an
+          // unchanged set every stride would restart its fade.
+          if (key === contextualLastSent) return;
+          contextualLastSent = key;
+          contextualSequence += 1;
+          ws.send(JSON.stringify({
+            type: "thematic_suggestions",
+            seq: contextualSequence,
+            matchedVersion: "kjv",
+            suggestions: suggestions.map((s) => ({
+              book: s.book,
+              chapter: s.chapter,
+              verse: s.verse,
+              text: s.text,
+              windowsHeld: s.windowsHeld,
+              heldMs: s.heldMs,
+            })),
+            serverDetectedAt: Date.now(),
+          }));
+        })
+        .catch((err) => console.error("[AudioSocket] Contextual suggestion failed", err));
+    };
+
     // Occurrence tracking handles partial/final replay for the whole utterance.
     // These short guards only collapse duplicate transport events; navigation
     // includes its starting context so legitimate consecutive commands remain valid.
@@ -604,6 +781,20 @@ export function setupAudioSocket(server: Server) {
     if (sermonRecorder) {
       transcriptionService.on("utterance_final", (text: string) => sermonRecorder.addUtterance(text));
     }
+    // CONTEXTUAL MODE reads the same event sermon capture does, and must be
+    // registered unconditionally -- `utteranceParts` only accumulates while
+    // something is listening, so a capture-less session would otherwise feed
+    // the engine nothing at all.
+    //
+    // NOT the "final" event, which was the first wiring and was wrong: that
+    // carries `recognitionText`, the last RECOGNITION_WINDOW_WORDS (24) of the
+    // utterance, windowed to keep command parsing constant-time. A 31-word
+    // sentence reached the engine as 24 words with the opening silently
+    // dropped, which is no way to feed something accumulating a 120-word
+    // window. `utterance_final` is the complete utterance, and is also the
+    // event SermonRecorder writes the stored segments from -- so the engine
+    // now sees live exactly what the corpus replay measured.
+    transcriptionService.on("utterance_final", (text: string) => runContextual(text));
     transcriptionService.on("speech_started", () => {
       // A new VAD turn gets a fresh occurrence namespace. Final/EOT callbacks
       // from the previous turn remain harmless because they retain their seen
@@ -1134,15 +1325,40 @@ export function setupAudioSocket(server: Server) {
             }
           }
 
-          // QUOTE MODE (trial)
+          // QUOTE MODE (trial) and CONTEXTUAL MODE
           if (msg.type === "set_hfb_sub_mode") {
             quoteModeEnabled = msg.mode === "quote";
             quoteRecentWords = [];
-            console.log(`[AudioSocket] HFB sub-mode: ${quoteModeEnabled ? "quote" : "reference"}`);
+            const wantsContextual = msg.mode === "contextual";
+            console.log(`[AudioSocket] HFB sub-mode: ${msg.mode === "quote" ? "quote" : wantsContextual ? "contextual" : "reference"}`);
             if (quoteModeEnabled) {
               kjvQuoteIndex.ensureBuilt().catch((err) =>
                 console.error("[AudioSocket] Failed to build KJV quote index", err),
               );
+            }
+            if (wantsContextual) {
+              // A fresh engine per entry to the mode: the evidence it has
+              // accumulated belongs to the stretch of speech the operator was
+              // listening to, and re-entering is a new question.
+              contextualEngine = new ThematicEngine();
+              contextualLastSent = "";
+              contextualLastProgress = "";
+              contextualModeEnabled = true;
+            } else if (contextualModeEnabled) {
+              contextualModeEnabled = false;
+              contextualEngine = null;
+              contextualLastSent = "";
+              contextualLastProgress = "";
+              // Tell the panel to clear, so leaving the mode does not leave a
+              // suggestion sitting there until its own fade.
+              contextualSequence += 1;
+              ws.send(JSON.stringify({
+                type: "thematic_suggestions",
+                seq: contextualSequence,
+                matchedVersion: "kjv",
+                suggestions: [],
+                serverDetectedAt: Date.now(),
+              }));
             }
           }
 

@@ -9,3 +9,9 @@ onlyBuiltDependencies:
   - esbuild
   - sharp
   - workerd
+  # Local sentence embeddings for semantic verse search. onnxruntime-node
+  # installs a native binary in its install script, so without this the
+  # package resolves and then throws MODULE_NOT_FOUND on the binding at
+  # runtime -- an import that looks fine until it is first used.
+  - onnxruntime-node
+  - protobufjs

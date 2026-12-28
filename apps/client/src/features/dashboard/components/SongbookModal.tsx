@@ -70,7 +70,7 @@ export const SongbookModal: React.FC<SongbookModalProps> = ({
 }) => {
   // Free holds a capped library and cannot bulk import; Standard does both.
   const { can } = useCapabilities();
-  const { openUpgrade } = useUpgradePrompt();
+  const { openFeatureNotice } = useUpgradePrompt();
   const canImportSongs = can("songs.full");
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -389,17 +389,15 @@ export const SongbookModal: React.FC<SongbookModalProps> = ({
             Add new song
           </Button>
           {/* Bulk import is Standard, and not only as a feature: one upload
-              would walk straight past the free plan's song cap. Locked here
-              so it is learned from a button rather than from a refusal after
-              choosing a file. */}
+              would walk straight past the free plan's song cap. Said here,
+              when the button is pressed, rather than as a refusal after
+              somebody has chosen a file. */}
           <Button
             onClick={() => canImportSongs
               ? setIsImportModalOpen(true)
-              : openUpgrade("songs.full")}
+              : openFeatureNotice("songs.full")}
             title={canImportSongs ? undefined : "Importing songs comes with Standard"}
-            className={canImportSongs
-              ? "bg-[#8356F3] hover:bg-[#6d42c7] text-white"
-              : "bg-[#8356F3]/30 text-white/50 hover:bg-[#8356F3]/40"}>
+            className="bg-[#8356F3] hover:bg-[#6d42c7] text-white">
             <Download size={16} className="mr-2" />
             Import song
             {!canImportSongs && (

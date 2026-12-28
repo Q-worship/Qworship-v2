@@ -126,6 +126,12 @@ export function useStartSubscription() {
       if (result.checkoutUrl) return toCheckout(result.checkoutUrl);
       queryClient.invalidateQueries({ queryKey: BILLING_OVERVIEW_KEY });
       queryClient.invalidateQueries({ queryKey: ["/api/subscription"] });
+      // The slot count moved, so hours and the slot allowance did too. The
+      // feature set cannot change here — this branch only runs on a plan that
+      // is already Standard — but capabilities carry the allowance as well,
+      // and leaving it behind means the plan modal offering slots this call
+      // just bought.
+      queryClient.invalidateQueries({ queryKey: CAPABILITIES_KEY });
       toast({
         title: "Plan updated",
         description: "Your churches have been updated and the difference billed.",
@@ -149,6 +155,12 @@ export function useCancelSubscription() {
     mutationFn: () => cancelSubscription(),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: BILLING_OVERVIEW_KEY });
+      // Nothing is withdrawn yet — the plan runs to the end of the period
+      // already paid for — so this is not what relocks the controls. It is
+      // here so the cache reflects the scheduled cancellation rather than
+      // holding an answer taken before it, and because the server is free to
+      // settle immediately in cases this hook cannot see.
+      queryClient.invalidateQueries({ queryKey: CAPABILITIES_KEY });
       toast({
         title: "Cancellation scheduled",
         description: "Your plan runs to the end of the period you have paid for.",

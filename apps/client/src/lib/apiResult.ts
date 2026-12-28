@@ -1,4 +1,5 @@
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { CAPABILITIES_KEY } from "@/lib/capabilityKey";
 
 /**
  * The one place a server response becomes data or an Error.
@@ -23,12 +24,45 @@ export function readableError(error: unknown): Error {
   if (match) {
     try {
       const body = JSON.parse(match[1]);
+      noteStaleCapabilities(body);
       if (typeof body?.message === "string") return new Error(body.message);
     } catch {
       // Not JSON after all; fall through to the raw text.
     }
   }
   return new Error(raw);
+}
+
+/**
+ * A plan refusal proves the cached capability answer is out of date.
+ *
+ * `useCapabilities` caches hard on purpose — a five minute `staleTime` and no
+ * refetch on window focus, because a plan does not change while somebody is
+ * running a service and refetching would put a request behind every alt-tab
+ * on a Sunday morning. The cost is a window on the way DOWN: a church whose
+ * subscription ends while the app sits open keeps its premium controls
+ * looking unlocked until the cache turns over. The server refuses them
+ * correctly throughout, so nothing is granted by the stale copy — but the
+ * badges disagree with the entitlement, and a volunteer presses a control
+ * that then fails.
+ *
+ * Rather than poll, this listens for the server saying no. `FEATURE_NOT_IN_PLAN`
+ * is the server's confident verdict that the plan lacks something the client
+ * believed it had, which can only happen when this cache is behind. One
+ * invalidation then relocks every other control from the same stale answer,
+ * so the first refusal is also the last.
+ *
+ * Deliberately only this errorType. A 402 for hours or storage
+ * (`STORAGE_LIMIT_REACHED`, the socket's allowance close) says an allowance
+ * is spent, NOT that the plan changed — refetching capabilities there would
+ * be a request that cannot alter the answer.
+ */
+function noteStaleCapabilities(body: unknown): void {
+  if ((body as { errorType?: string } | null)?.errorType !== "FEATURE_NOT_IN_PLAN") return;
+  // Invalidate rather than write: the refusal carries the feature that failed,
+  // not the whole capability set, and guessing the rest from one `false` is
+  // how a client ends up locking something the account still holds.
+  void queryClient.invalidateQueries({ queryKey: CAPABILITIES_KEY });
 }
 
 /** Runs a request, unwraps the body, and turns `success: false` into a throw. */

@@ -267,6 +267,182 @@ with a paywall. The trial-ended screen with a genuinely lapsed trial was NOT
 exercised — nothing was in that state, and putting something there means a
 production write.
 
+## Sermon transcripts: stored, attributed, and kept 90 days
+
+Recorded here because it moved a plan boundary and added a deletion.
+
+**Capture was never the gap.** `SermonRecorder` has persisted the hands-free
+Bible transcript to `SermonTranscript` since 2026-10-17, for every
+authenticated socket, with `SERMON_CAPTURE=off` the only switch — set nowhere.
+A design note recorded the opposite ("no transcript text is persisted
+anywhere") after checking four places and missing this one; see
+`docs/CONTEXTUAL_SCRIPTURE_SUGGESTIONS.md`.
+
+- **`sermons` now means MANUSCRIPTS, not the module.** It gated everything,
+  which meant a free church's sermons were stored where that church could not
+  read, export or delete them. A plan may withhold a feature; it may not hold
+  somebody's words out of their reach. So list/read/retitle/delete of a
+  church's OWN transcripts is open to every plan, and the gate covers
+  generation, drafts, the template and pasting in outside transcripts — the
+  parts that cost money per sermon. The client gates control by control; the
+  Sermons menu entry no longer refuses anybody.
+- **Retention is 90 days from the sermon's end, and it REDACTS rather than
+  deletes an approved manuscript.** The manuscript and the verbatim speech are
+  one document — `manuscript` sits beside `segments` — so exempting an approved
+  sermon from deletion would hold that speech forever and reinstate the archive
+  retention exists to prevent, while deleting it would destroy work a pastor
+  wrote and signed off. So the sweep empties `segments` and keeps the
+  manuscript, references and metadata. `retentionVerdictFor` is the pure rule;
+  `pnpm test:retention` covers it, including the case that must never regress —
+  **a missing `retainUntil` is never due**, since reading it as "due now" would
+  delete the whole corpus on the first tick.
+- **It is a scheduled sweep, NOT a TTL index.** A TTL can only delete a whole
+  document, so it cannot redact. The trade is that `DISABLE_SCHEDULER` switches
+  retention off where an index could not, so `audit:sermons` reports anything
+  OVERDUE — a retention rule nobody is enforcing should not be silent.
+  `retainUntil` is stamped on end and at creation, so a recording nobody closes
+  still expires; a row without one is never touched, which is what leaves
+  pre-backfill rows alone.
+- **A TTL index may exist in production from the first version of this.**
+  `autoIndex` is on, so merely connecting with that model built it — any
+  machine that ran `audit:sermons` or the backfill in that window created it,
+  and Mongoose never drops an index it has stopped declaring. Left in place it
+  deletes exactly the approved sermons the sweep means to redact. `pnpm
+  fix:sermon-retention-index` drops it and rebuilds the plain one;
+  `audit:sermons` shouts if it is there.
+- **`organizationId` is resolved from the same call the meter uses**, so a
+  sermon and the hours it consumed are attributed to the same church or to
+  neither. The recorder exists before the church is known, so
+  `setOrganization` also claims an already-created or resumed session.
+- **`pnpm backfill:sermon-retention` is written and NOT applied.** Stamping an
+  existing row is a deletion — the TTL monitor acts within a minute — so it
+  holds anything already past due for `--grace-days` (30) and reports how many
+  approved manuscripts are in that set. `pnpm audit:sermons` is the read-only
+  view; it prints counts and dates only, never a line of anybody's sermon.
+
+## Contextual scripture suggestions: built, measured, UNCOMMITTED
+
+A second engine beside quote mode. Quote mode asks "is he READING this verse"
+from word overlap; this asks "what is relevant to what he is DISCUSSING" from
+meaning. Same Live Console panel, deliberately different pill. **Nothing here
+auto-projects and nothing here can** — the operator confirms, and confirmation
+goes down the same `projectVerse` path a confirmed quote takes.
+
+**Read `docs/CONTEXTUAL_SCRIPTURE_SUGGESTIONS.md` before touching any of it.**
+That file carries the measurements, including several ideas that were built,
+measured and REMOVED — re-running them is the main way to waste a day here.
+
+**It is not committed.** As of 2026-12-24 this is 13 modified and 3 new files in
+the working tree on `hours-notices-and-blocked-modal`, typechecking clean with
+61 passing tests. Nobody decided to ship it; the work paused mid-evaluation.
+
+### The one idea to understand: AGREEMENT, not duration
+
+The gate is `minEvidence = 3` in `thematicTracker.ts`, and evidence is NOT a
+window count. Each window supplies 1–3 of it depending on how many of its top
+candidates vote for the **same chapter**, counting only verses that say
+textually different things.
+
+- Three verses of Matthew 6 in one window is three votes at once, so a
+  confident subject surfaces on the FIRST window — about 24 words, eleven
+  seconds. The speed comes from confidence, not from a lowered bar.
+- A lone verse with nothing corroborating it still has to hold three windows.
+- **A verse this sermon already SHOWED starts one short of the gate**, so a
+  preacher circling back to a point he made four minutes ago gets it again on
+  one window instead of three. Only verses that actually reached the screen are
+  remembered (crediting one that never qualified would just make the engine
+  more talkative), it is a head start and not a free pass — the verse must be
+  in the top candidates again — and `reset()` clears it, because a new sermon
+  is a new question. Bounded at 500, oldest out.
+- Measured: forgiveness teaching averages a largest agreeing group of 2.17;
+  prayer and unanswerable anxiety teaching average 1.30–1.33. Neither the
+  similarity score (right and wrong both 0.46–0.54) nor the profile shape
+  (z 6.4–7.0 for every script alike) can tell them apart. Agreement can.
+
+Supporting constants, each with its measurement in the doc: window 45 words,
+stride 20 (a LONGER window retrieves WORSE — it averages to generic devotional
+meaning), and `THEMATIC_MAX_WINDOW_SCORE = 0.66`, a CEILING: very high
+similarity means the speaker is effectively saying the verse, which is quote
+mode's question.
+
+### Do not re-run these — they were tried and measured
+
+- **Hubness / IDF suppression of over-connected verses.** Built, and removed the
+  same day: raw similarity already put the wanted verse at rank 1 on all five
+  known-answer cases, and every increase in the penalty made retrieval worse.
+  It also left the actual failure untouched.
+- **Similarity-profile shape as a specificity signal.** Explicitly falsified.
+- **Raising `minScore`.** 0.25, 0.35 and 0.40 give byte-identical output. This
+  is also why no operator is ever shown a similarity number.
+
+### Known defects, in the order they bite
+
+- **Contentless chapters fake agreement.** Numbers 2 is a census whose
+  repetitive lines vote for each other. The duplicate rule cannot reach it and
+  the arithmetic says why: Numbers 2:11 against 2:13 scores 0.50 word-overlap
+  while Matthew 6:14 against 6:15 scores **0.56** — the genuinely useful
+  parallel teaching verses are MORE textually similar than the junk, so any
+  threshold catching one destroys the other. Needs a taxonomy or a per-verse
+  prior, not tuning.
+- **Nobody has watched it through a real sermon.** 7.73 suggestions per 1,000
+  words is a panel refreshing about every 60 seconds. Whether that is useful or
+  wallpaper cannot be measured, only watched, and that judgement is what this
+  is actually waiting on.
+- **The 20s minimum dwell is untested.** There is no client test runner in this
+  repo, so `MIN_DWELL_MS` in `useHFBContextualMode.ts` is verified by reading.
+  It is a floor, not an expiry — quote mode's `PILL_TTL_MS` expires because a
+  quotation is a moment, while a theme is a stretch and the engine already
+  knows when the preacher leaves it. **A CLEAR is exempt from the floor**: an
+  empty set means the subject has moved, and holding that back showed verses
+  about the previous subject for up to twenty seconds into the next one.
+- **The panel distinguishes three silences**, because an empty panel read as a
+  dead one while the engine needs agreement before it may speak: it has nothing,
+  it is getting somewhere (`forming` evidence, shown as segments towards the
+  gate), or it is deliberately not listening because the speaker is reciting.
+  Sent as its own `thematic_progress` message — it must NOT ride on
+  `thematic_suggestions`, which drives the dwell. **It never names the
+  subject**: there is no theme in this engine to name, and the passage leading
+  before the gate is exactly what the gate suppresses, so "finding scriptures
+  about Numbers 2" would be worse than silence.
+- **A sustained theme ROTATES, it does not accumulate.** `maxSuggestions` is 3
+  and evidence is capped at `minEvidence`, so every qualifying verse sits at
+  the same evidence and ordering falls to score: a fourth verse must OUTSCORE
+  one of the three to be seen. Ten minutes on forgiveness gives three verses at
+  a time, changing, not a growing list. Deliberate — the design argues hard for
+  three, "five is a lot to read mid-service" — but it is a product decision
+  that was left open, not a limitation nobody noticed.
+
+### Two hazards found while testing this, neither about this engine
+
+- **`speech_final` is an unguarded single point of failure.** `emit("final")`
+  in `deepgram.service.ts` fires only on Deepgram's `speech_final`, and
+  `utterance_end_ms` is NOT accepted on this account tier, so the `UtteranceEnd`
+  safety net can never fire. When `speech_final` stops arriving, transcript
+  committing, quote mode's final pass and sermon capture all stop silently,
+  with no error anywhere. Watched happening. A timer promoting accumulated
+  `is_final` segments after ~800ms of quiet would close it.
+- **`[BibleService] Authoritative memory overlay ready in 376342.26ms.`** Six
+  minutes of applying 197,785 translation texts, during which audio forwarding
+  backed up from 648 to 79,056 buffered bytes and Deepgram stopped endpointing.
+  Harmless before a service, not during one.
+
+### Tooling
+
+- `pnpm test:thematic` / `test:thematic-engine` — 61 pure cases, no database or
+  model. They pin the decisions that look harmless to undo: the ordering
+  regression that surfaced Luke 16:5, the Revelation 3 fake-corroboration case
+  (one sentence repeated three times is not three votes), and that a window
+  above the ceiling neither surfaces anything nor decays evidence already built.
+- `pnpm measure:thematic` — replays stored sermons. Numbers only by default, so
+  it can run against production. `--window N --stride N --held N --ceiling N`
+  cost a candidate setting WITHOUT shipping it; every tuning change here has
+  traded accuracy against volume, and that trade is only visible on the corpus.
+- `pnpm tune:thematic` — replays the SHIPPED engine over scripts with known
+  answers, and reports retrieval ranks, agreement and what would have surfaced
+  when. Its ground truth is "verses a pastor would accept", not "verses a
+  developer predicted" — the first version scored real hits as failures and
+  sent this work chasing a retrieval problem that was partly bookkeeping.
+
 ## Open work
 
 Roughly in the order worth doing. None is release-blocking; the two that were
@@ -607,6 +783,11 @@ card-up-front trials are wanted.
   (full refund reverses the row, replay is a no-op, partial refund declines to
   act, a dispute notifies without touching `status`). Done against a throwaway
   database — `MONGODB_URI` points at the real cluster, so never seed into it.
+- `pnpm test:thematic` and `test:thematic-engine` cover the contextual engine's
+  windowing, stride, ceiling and agreement gate — 61 cases, pure, no database
+  or model. What they do NOT cover is the client: there is no test runner in
+  `apps/client` at all, so the panel, the socket plumbing and the 20s dwell are
+  verified by reading and by use.
 - No multi-branch account has been exercised end to end; every per-branch table
   has only ever rendered one row. `pnpm seed:demo` builds a network but refuses
   non-local databases.
