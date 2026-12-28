@@ -1,6 +1,8 @@
 import { Lock } from "lucide-react";
 import { FEATURES, type FeatureId } from "@qworship/shared";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
+import { UPGRADE_DIALOG_LAYER, UPGRADE_OVERLAY_LAYER } from "./layers";
 
 /**
  * What the control you just pressed is, and that Standard includes it.
@@ -41,7 +43,10 @@ export function FeatureNoticeModal({ feature, open, onOpenChange, onSeePlans }: 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md border-white/10 bg-account-bg p-0 text-white">
+      <DialogContent
+        overlayClassName={UPGRADE_OVERLAY_LAYER}
+        className={cn(UPGRADE_DIALOG_LAYER, "max-w-md border-white/10 bg-account-bg p-0 text-white")}
+      >
         <div className="px-8 py-9 text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#c9a8f5]">
             <Lock className="h-6 w-6 text-[#2a1245]" aria-hidden="true" />

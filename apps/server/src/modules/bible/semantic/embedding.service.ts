@@ -1,4 +1,8 @@
-import { pipeline, env, type FeatureExtractionPipeline } from "@xenova/transformers";
+// TYPES ONLY. The library itself is imported inside getExtractor(), because
+// importing it loads onnxruntime's native binary: a static import here put
+// that on the server's boot path, and a host that could not load it (alpine)
+// lost the whole server rather than this one feature.
+import type { FeatureExtractionPipeline } from "@xenova/transformers";
 
 /**
  * Turning text into vectors, LOCALLY, for semantic verse search.
@@ -29,10 +33,10 @@ import { pipeline, env, type FeatureExtractionPipeline } from "@xenova/transform
  * DEPLOYMENT. The model is ~90 MB, downloaded on first use and cached. In a
  * container that cache must either be writable or baked into the image, or
  * every cold start re-downloads it. Set TRANSFORMERS_CACHE to a persistent
- * path. On this machine note that `onnxruntime-node` has no darwin/x64 binary
- * from 1.30, which is why this uses the transformers build that falls back to
- * WASM rather than the newest one: slower per call, but it runs on an Intel
- * Mac as well as on a Linux server.
+ * path. `onnxruntime-node` is a NATIVE binary linked against glibc, with no
+ * WASM fallback under Node, so the image must be glibc-based and not alpine.
+ * It also has no darwin/x64 binary from 1.30, which is why this uses this
+ * transformers build rather than the newest one: it runs on an Intel Mac.
  */
 
 /** 384 dimensions, ~90 MB, and good enough for verse-length text. */
@@ -52,9 +56,13 @@ export const embeddingModel = () => process.env.EMBEDDING_MODEL || DEFAULT_MODEL
  */
 export const embeddingDims = () => Number(process.env.EMBEDDING_DIMS || 384);
 
-if (process.env.TRANSFORMERS_CACHE) env.cacheDir = process.env.TRANSFORMERS_CACHE;
-
 let extractor: Promise<FeatureExtractionPipeline> | null = null;
+
+async function loadExtractor(): Promise<FeatureExtractionPipeline> {
+  const { pipeline, env } = await import("@xenova/transformers");
+  if (process.env.TRANSFORMERS_CACHE) env.cacheDir = process.env.TRANSFORMERS_CACHE;
+  return pipeline("feature-extraction", embeddingModel());
+}
 
 /**
  * Load the model once, on first use.
@@ -64,7 +72,7 @@ let extractor: Promise<FeatureExtractionPipeline> | null = null;
  */
 function getExtractor(): Promise<FeatureExtractionPipeline> {
   if (!extractor) {
-    extractor = pipeline("feature-extraction", embeddingModel()).catch((err) => {
+    extractor = loadExtractor().catch((err) => {
       // Clear the cache so a transient download failure can be retried rather
       // than poisoning every later call with the same rejected promise.
       extractor = null;
