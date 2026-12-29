@@ -1,5 +1,6 @@
 import {
   billingReasonForStatus,
+  billingReasonForError,
   vendorAlertWindow,
   VENDOR_ALERT_COOLDOWN_MS,
 } from '../src/modules/notifications/vendor-alert.service.js';
@@ -32,6 +33,13 @@ check('401 is a credentials problem', billingReasonForStatus(401) === 'unauthori
 // limiting shares it with "no credits remaining", and alerting on every 429
 // is how these notices become noise an admin learns to skip.
 check('429 alone is NOT a billing failure', billingReasonForStatus(429) === null);
+check('nor is a rate limit whose upgrade link says "billing"', billingReasonForError({
+  status: 429,
+  message: '429 Rate limit reached on tokens per minute. Please try again in 3s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing',
+}) === null);
+check('but a 429 for no credits is', billingReasonForError({
+  status: 429, message: '429 You have no credits remaining. Add credits at https://platform.openai.com/billing/.',
+}) === 'no_credits');
 check('500 is not a billing failure', billingReasonForStatus(500) === null);
 check('404 is not a billing failure', billingReasonForStatus(404) === null);
 check('200 is not a billing failure', billingReasonForStatus(200) === null);

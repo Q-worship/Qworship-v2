@@ -166,20 +166,30 @@ export function billingReasonForStatus(status: number): VendorFailureReason | nu
  * rather than "generation failed" to whoever pressed the button.
  */
 export async function reportIfVendorBillingError(vendor: string, error: unknown): Promise<boolean> {
+  const reason = billingReasonForError(error);
+  if (!reason) return false;
+
+  const { status = 0, message = "" } = (error ?? {}) as { status?: number; message?: string };
+  await reportVendorFailure({
+    vendor,
+    reason,
+    detail: String(message).slice(0, 200) || `HTTP ${status}`,
+  });
+  return true;
+}
+
+/** Whether an SDK error is a billing failure, and which. Pure, so it is tested. */
+export function billingReasonForError(error: unknown): VendorFailureReason | null {
   const status = Number((error as { status?: number })?.status ?? 0);
   const message = String((error as { message?: string })?.message ?? "");
 
   let reason = billingReasonForStatus(status);
   // "You have no credits remaining", "billing hard limit reached", "quota".
-  if (!reason && status === 429 && /credit|billing|quota|insufficient|payment/i.test(message)) {
+  // Links are dropped first: Groq ends every ordinary rate-limit message with
+  // "Upgrade today at .../settings/billing", which is not a billing failure.
+  const said = message.replace(/https?:\/\/\S+/g, "");
+  if (!reason && status === 429 && /credit|billing|quota|insufficient|payment/i.test(said)) {
     reason = "no_credits";
   }
-  if (!reason) return false;
-
-  await reportVendorFailure({
-    vendor,
-    reason,
-    detail: message.slice(0, 200) || `HTTP ${status}`,
-  });
-  return true;
+  return reason;
 }
