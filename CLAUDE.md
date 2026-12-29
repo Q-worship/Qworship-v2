@@ -410,7 +410,7 @@ real sermon. Groq's free tier carries one church at a time.
   words is a panel refreshing about every 60 seconds. Whether that is useful or
   wallpaper cannot be measured, only watched, and that judgement is what this
   is actually waiting on.
-- **The 20s minimum dwell is untested.** There is no client test runner in this
+- **The 8s minimum dwell (20s until 2026-12-29) is untested.** There is no client test runner in this
   repo, so `MIN_DWELL_MS` in `useHFBContextualMode.ts` is verified by reading.
   It is a floor, not an expiry — quote mode's `PILL_TTL_MS` expires because a
   quotation is a moment, while a theme is a stretch and the engine already
@@ -798,7 +798,7 @@ card-up-front trials are wanted.
 - `pnpm test:thematic` and `test:thematic-engine` cover the contextual engine's
   windowing, stride, ceiling and agreement gate — 61 cases, pure, no database
   or model. What they do NOT cover is the client: there is no test runner in
-  `apps/client` at all, so the panel, the socket plumbing and the 20s dwell are
+  `apps/client` at all, so the panel, the socket plumbing and the 8s dwell are
   verified by reading and by use.
 - No multi-branch account has been exercised end to end; every per-branch table
   has only ever rendered one row. `pnpm seed:demo` builds a network but refuses

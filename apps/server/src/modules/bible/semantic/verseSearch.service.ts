@@ -125,10 +125,28 @@ function loadFromSnapshot(model: string, dims: number): LoadedVector[] | null {
   return loaded;
 }
 
+let loading: Promise<LoadedVector[]> | null = null;
+
+/** The vectors, loaded once however many callers ask while they are loading. */
 async function loadVectors(): Promise<LoadedVector[]> {
+  if (cache && cache.model === embeddingModel() && cache.dims === embeddingDims()) {
+    return cache.vectors;
+  }
+  // Cleared either way, so a failed load is retried by the next caller.
+  loading ??= readVectors().finally(() => {
+    loading = null;
+  });
+  return loading;
+}
+
+/** Pay the one-off cost of the first search ahead of time: the verses and the model. */
+export async function warmVerseSearch(): Promise<void> {
+  await Promise.all([loadVectors(), embedOne("grace")]);
+}
+
+async function readVectors(): Promise<LoadedVector[]> {
   const model = embeddingModel();
   const dims = embeddingDims();
-  if (cache && cache.model === model && cache.dims === dims) return cache.vectors;
 
   const fromFile = loadFromSnapshot(model, dims);
   if (fromFile) {

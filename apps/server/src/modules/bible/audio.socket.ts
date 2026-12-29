@@ -7,6 +7,7 @@ import { isBibleVersionCode } from "./bible-translations.js";
 import { kjvQuoteIndex, normalizeQuoteText } from "./handsfreeBible/kjvQuoteIndex.js";
 import { ThematicEngine } from "./semantic/thematicEngine.js";
 import { judgeWithAI } from "./semantic/thematicJudge.js";
+import { warmVerseSearch } from "./semantic/verseSearch.service.js";
 import jwt from "jsonwebtoken";
 import type { IncomingMessage } from "http";
 import { getJwtSecret } from "../auth/auth.middleware.js";
@@ -647,12 +648,11 @@ export function setupAudioSocket(server: Server) {
     let contextualLastProgress = "";
 
     /**
-     * Feed one FINALISED utterance to the engine.
+     * Feed one FINALISED segment of speech to the engine.
      *
      * Finals only, unlike quote mode. A partial is a few words of a sentence,
      * and this engine reasons over roughly a minute of speech: a partial would
-     * add cost without changing the answer. It is also what the corpus replay
-     * measures, so live behaviour and measured behaviour stay the same thing.
+     * add cost without changing the answer, and its words may still change.
      *
      * Deliberately not awaited. An evaluation is an embedding plus a scan of
      * 31,103 vectors, and the audio socket must never wait on it. Re-entry is
@@ -788,20 +788,15 @@ export function setupAudioSocket(server: Server) {
     if (sermonRecorder) {
       transcriptionService.on("utterance_final", (text: string) => sermonRecorder.addUtterance(text));
     }
-    // CONTEXTUAL MODE reads the same event sermon capture does, and must be
-    // registered unconditionally -- `utteranceParts` only accumulates while
-    // something is listening, so a capture-less session would otherwise feed
-    // the engine nothing at all.
+    // CONTEXTUAL MODE takes each segment as Deepgram settles it, rather than the
+    // whole utterance sermon capture waits for. An utterance ends only at a
+    // pause, so a preacher who does not pause got no suggestions until he did,
+    // and a missed `speech_final` silenced the engine altogether. The words are
+    // the same, in the same order, and the engine counts words, not calls.
     //
-    // NOT the "final" event, which was the first wiring and was wrong: that
-    // carries `recognitionText`, the last RECOGNITION_WINDOW_WORDS (24) of the
-    // utterance, windowed to keep command parsing constant-time. A 31-word
-    // sentence reached the engine as 24 words with the opening silently
-    // dropped, which is no way to feed something accumulating a 120-word
-    // window. `utterance_final` is the complete utterance, and is also the
-    // event SermonRecorder writes the stored segments from -- so the engine
-    // now sees live exactly what the corpus replay measured.
-    transcriptionService.on("utterance_final", (text: string) => runContextual(text));
+    // NOT the "final" event: that carries only the last 24 words of an
+    // utterance, windowed for command parsing, and drops the opening.
+    transcriptionService.on("segment_final", (text: string) => runContextual(text));
     transcriptionService.on("speech_started", () => {
       // A new VAD turn gets a fresh occurrence namespace. Final/EOT callbacks
       // from the previous turn remain harmless because they retain their seen
@@ -1352,6 +1347,11 @@ export function setupAudioSocket(server: Server) {
               // accumulated belongs to the stretch of speech the operator was
               // listening to, and re-entering is a new question.
               contextualEngine = new ThematicEngine({ judge: judgeWithAI });
+              // Load the verses and the model now, while nobody is waiting, so
+              // the first suggestion does not pay for it.
+              void warmVerseSearch().catch((err) =>
+                console.error("[Contextual] Warm-up failed; the first search will retry", err),
+              );
               contextualLastSent = "";
               contextualLastProgress = "";
               contextualModeEnabled = true;

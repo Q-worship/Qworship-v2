@@ -297,6 +297,8 @@ export class DeepgramTranscriptionService extends EventEmitter {
               // utterance, otherwise references split across segments lose words.
               if (isFinal) {
                 this.finalizedTranscriptParts.push(transcript.trim());
+                // Settled words, without waiting for the speaker to pause.
+                this.emit("segment_final", transcript.trim());
                 // Only track full utterances when sermon capture is listening.
                 if (this.listenerCount("utterance_final") > 0) this.utteranceParts.push(transcript.trim());
               }

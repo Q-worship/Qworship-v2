@@ -45,11 +45,11 @@ import {
  * match can be checked in two seconds against the words being spoken. A
  * suggestion that vanishes before it can be read was never offered.
  *
- * 20 seconds matches the point at which quote mode's pill dims (its
- * STALE_AFTER_MS), which is the nearest thing in this product to a measured
- * opinion about how long an operator needs to notice something.
+ * 8 seconds is enough to read a leading reference and its first line. It was 20,
+ * borrowed from when quote mode's pill dims, and that made this the longest
+ * single wait in the feature: a new theme could be known and held back.
  */
-export const MIN_DWELL_MS = 20_000;
+export const MIN_DWELL_MS = 8_000;
 
 interface UseHFBContextualModeParams {
   projectVerse: (book: string, chapter: number, verse: number, text: string) => void;
@@ -143,7 +143,7 @@ export function useHFBContextualMode({ projectVerse }: UseHFBContextualModeParam
     // subject -- the preacher has moved on -- and the dwell exists to stop a
     // good suggestion vanishing before it can be read, not to keep a stale one
     // on screen after it stopped being true. Holding this back showed verses
-    // about the PREVIOUS subject for up to twenty seconds into the next one,
+    // about the PREVIOUS subject for seconds into the next one,
     // which is the opposite of what the floor is for.
     if (verses.length === 0) {
       clearDwellTimer();
