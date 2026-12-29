@@ -632,9 +632,9 @@ export function setupAudioSocket(server: Server) {
     // reading this", a contextual one only says "related", and an operator who
     // cannot see which is which will trust neither.
     //
-    // A TOGGLED MODE reached by voice, exactly as quote mode is -- the
-    // decision recorded in docs/CONTEXTUAL_SCRIPTURE_SUGGESTIONS.md after the
-    // typed topical search was built and reverted.
+    // A SWITCH INSIDE QUOTE MODE, so both engines hear the same speech and
+    // either or both may answer. They were exclusive modes until 2026-12-29,
+    // which made the operator guess whether the preacher was about to quote.
     //
     // NOTHING HERE PROJECTS. It sends candidates; the operator confirms one,
     // and confirmation goes down the same path a confirmed quote takes.
@@ -1334,16 +1334,20 @@ export function setupAudioSocket(server: Server) {
 
           // QUOTE MODE (trial) and CONTEXTUAL MODE
           if (msg.type === "set_hfb_sub_mode") {
-            quoteModeEnabled = msg.mode === "quote";
-            quoteRecentWords = [];
-            const wantsContextual = msg.mode === "contextual";
-            console.log(`[AudioSocket] HFB sub-mode: ${msg.mode === "quote" ? "quote" : wantsContextual ? "contextual" : "reference"}`);
+            const wantsQuote = msg.mode === "quote";
+            // Switching context on or off must not cost a quote in progress its
+            // words, so they are dropped only when quote mode itself changes.
+            if (wantsQuote !== quoteModeEnabled) quoteRecentWords = [];
+            quoteModeEnabled = wantsQuote;
+            // A child of quote mode: the two engines run side by side.
+            const wantsContextual = wantsQuote && msg.context === true;
+            console.log(`[AudioSocket] HFB sub-mode: ${wantsQuote ? "quote" : "reference"}${wantsContextual ? " + context" : ""}`);
             if (quoteModeEnabled) {
               kjvQuoteIndex.ensureBuilt().catch((err) =>
                 console.error("[AudioSocket] Failed to build KJV quote index", err),
               );
             }
-            if (wantsContextual) {
+            if (wantsContextual && !contextualModeEnabled) {
               // A fresh engine per entry to the mode: the evidence it has
               // accumulated belongs to the stretch of speech the operator was
               // listening to, and re-entering is a new question.
@@ -1351,7 +1355,7 @@ export function setupAudioSocket(server: Server) {
               contextualLastSent = "";
               contextualLastProgress = "";
               contextualModeEnabled = true;
-            } else if (contextualModeEnabled) {
+            } else if (!wantsContextual && contextualModeEnabled) {
               contextualModeEnabled = false;
               contextualEngine = null;
               contextualLastSent = "";

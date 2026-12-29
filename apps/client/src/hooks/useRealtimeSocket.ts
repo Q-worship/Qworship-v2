@@ -494,12 +494,11 @@ export const useRealtimeSocket = ({
   /**
    * Tell the server which hands-free sub-mode to run.
    *
-   * "quote" runs the verbatim KJV matcher, "contextual" runs the thematic
-   * engine, "reference" runs neither. They are mutually exclusive on the
-   * server because they are one panel to the operator.
+   * "quote" runs the verbatim KJV matcher and "reference" does not. `context`
+   * adds the thematic engine beside quote mode; without quote it does nothing.
    */
-  const setHfbSubMode = useCallback((mode: "reference" | "quote" | "contextual") => {
-    const message = JSON.stringify({ type: "set_hfb_sub_mode", mode });
+  const setHfbSubMode = useCallback((mode: "reference" | "quote", context: boolean) => {
+    const message = JSON.stringify({ type: "set_hfb_sub_mode", mode, context });
     if (socketRef.current?.readyState === WebSocket.OPEN) {
       socketRef.current.send(message);
     } else {

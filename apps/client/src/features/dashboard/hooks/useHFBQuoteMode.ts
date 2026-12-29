@@ -208,6 +208,11 @@ export function useHFBQuoteMode({ projectVerse }: UseHFBQuoteModeParams) {
     reconcile();
   }, [reconcile]);
 
+  /** A new socket counts from one again; keeping the old count would drop its first messages. */
+  const onSocketOpen = useCallback(() => {
+    lastGlobalSeqRef.current = 0;
+  }, []);
+
   // ── Operator actions ──────────────────────────────────────────────────
   const dismissSuggestion = useCallback(() => {
     readAlongRef.current = null;
@@ -248,5 +253,5 @@ export function useHFBQuoteMode({ projectVerse }: UseHFBQuoteModeParams) {
     return () => window.clearInterval(timer);
   }, [hfbSubMode]);
 
-  return { onPartial, onFinal, onServerSuggestion, confirmSuggestion, dismissSuggestion };
+  return { onSocketOpen, onPartial, onFinal, onServerSuggestion, confirmSuggestion, dismissSuggestion };
 }

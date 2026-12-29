@@ -61,7 +61,7 @@ export interface HFBProjectedVerse {
 }
 
 /** QUOTE MODE (trial): a verse the pastor appears to be quoting, awaiting operator confirmation. */
-export type HFBSubMode = 'reference' | 'quote' | 'contextual';
+export type HFBSubMode = 'reference' | 'quote';
 
 /**
  * CONTEXTUAL MODE: one of the thematic engine's ranked candidates.
@@ -310,6 +310,12 @@ interface HFBStore {
   ) => void;
 
   // CONTEXTUAL MODE
+  /**
+   * Whether the thematic engine runs ALONGSIDE quote mode. A child of it, not a
+   * mode of its own: it means nothing while the sub-mode is "reference".
+   */
+  hfbContextEnabled: boolean;
+  setHfbContextEnabled: (enabled: boolean) => void;
   /** Ranked, at most three. Empty is the normal answer, not a failure. */
   hfbContextualVerses: HFBContextualVerse[];
   /** What the AI says those verses are about; "" when it did not say. */
@@ -386,6 +392,14 @@ export const useHFBStore = create<HFBStore>((set, get) => ({
   setHfbSubMode: (mode) => set({
     hfbSubMode: mode,
     hfbSuggestedVerse: null,
+    hfbContextualVerses: [],
+    hfbContextualTheme: "",
+    hfbContextualProgress: { forming: 0, needed: 0, reciting: false },
+  }),
+  // Off until asked for: it sends the sermon's words to an AI provider.
+  hfbContextEnabled: false,
+  setHfbContextEnabled: (enabled) => set({
+    hfbContextEnabled: enabled,
     hfbContextualVerses: [],
     hfbContextualTheme: "",
     hfbContextualProgress: { forming: 0, needed: 0, reciting: false },

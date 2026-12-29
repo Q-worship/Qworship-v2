@@ -1237,6 +1237,15 @@ Even a thumbs up/down on the pill would, over a few months, produce the only
 ground truth that really matters — what an operator would actually have picked.
 Worth building in from the first version rather than retrofitting.
 
+## Beside quote mode, not instead of it (2026-12-29)
+
+Contextual is no longer a third sub-mode. It is a `+ Context` switch inside Quote,
+because preachers move between quoting and explaining all the time and exclusive
+modes made the operator guess which was coming. The engines stay separate, with
+separate messages and pills; only the switch changed. Context without quote is no
+longer possible, which costs little: the quote pill is silent unless a verse is
+being read.
+
 ## The AI judge (2026-12-29)
 
 `thematicJudge.ts`. The tracker still decides WHEN to speak, unchanged; the

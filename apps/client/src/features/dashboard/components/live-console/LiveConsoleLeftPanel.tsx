@@ -202,7 +202,7 @@ export function LiveConsoleLeftPanel({ bibleProps, songProps, liveWindow }: Left
             {/* QUOTE MODE (trial): HFB sub-mode toggle */}
             <div
               className="ml-auto flex items-center rounded border border-gray-800 bg-[#0d0d1a] p-0.5"
-              title="Reference: project spoken references. Quote: suggest verses the speaker is quoting. Related: suggest verses about what the speaker is discussing. Nothing projects without you."
+              title="Reference: project spoken references. Quote: suggest verses the speaker is quoting. Context: also suggest verses about what the speaker is discussing. Nothing projects without you."
             >
               <button
                 onClick={() => hfbStore.setHfbSubMode('reference')}
@@ -225,20 +225,22 @@ export function LiveConsoleLeftPanel({ bibleProps, songProps, liveWindow }: Left
                 <Quote className="w-2 h-2" />
                 Quote
               </button>
-              {/* CONTEXTUAL MODE: a third sub-mode, not a setting on Quote.
-                  The two engines answer different questions and must not look
-                  like degrees of the same one. */}
-              <button
-                onClick={() => hfbStore.setHfbSubMode('contextual')}
-                className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider transition-all ${
-                  hfbStore.hfbSubMode === 'contextual'
-                    ? 'bg-[#A78BFA]/20 text-[#A78BFA]'
-                    : 'text-gray-600 hover:text-gray-400'
-                }`}
-              >
-                <Sparkles className="w-2 h-2" />
-                Related
-              </button>
+              {/* CONTEXTUAL MODE: a switch inside Quote, so both engines listen
+                  at once. Absent outside it, where it would do nothing. */}
+              {hfbStore.hfbSubMode === 'quote' && (
+                <button
+                  onClick={() => hfbStore.setHfbContextEnabled(!hfbStore.hfbContextEnabled)}
+                  aria-pressed={hfbStore.hfbContextEnabled}
+                  className={`ml-0.5 flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider transition-all ${
+                    hfbStore.hfbContextEnabled
+                      ? 'bg-[#A78BFA]/20 text-[#A78BFA]'
+                      : 'text-gray-600 hover:text-gray-400'
+                  }`}
+                >
+                  <Sparkles className="w-2 h-2" />
+                  {hfbStore.hfbContextEnabled ? 'Context on' : '+ Context'}
+                </button>
+              )}
             </div>
           </div>
 
@@ -360,22 +362,21 @@ export function LiveConsoleLeftPanel({ bibleProps, songProps, liveWindow }: Left
                 </button>
               )}
             </div>
-            {/* QUOTE MODE (trial): single suggestion pill, operator confirms */}
+            {/* QUOTE MODE (trial): one pill the operator confirms, with CONTEXTUAL
+                MODE's three under it when switched on. Scrolls within itself, so
+                both at once cannot push the detected verses out of reach. */}
             {hfbStore.hfbSubMode === 'quote' && (
-              <div className="px-2 pt-1.5 shrink-0">
+              <div className="px-2 pt-1.5 shrink-0 max-h-[75%] overflow-y-auto bible-nav-scroll space-y-1.5">
                 <HFBQuoteSuggestionPill
                   onConfirm={() => { void hfb.confirmQuoteSuggestion(); }}
                   onDismiss={hfb.dismissQuoteSuggestion}
                 />
-              </div>
-            )}
-            {/* CONTEXTUAL MODE: up to three ranked, operator projects one */}
-            {hfbStore.hfbSubMode === 'contextual' && (
-              <div className="px-2 pt-1.5 shrink-0">
-                <HFBContextualSuggestions
-                  onProject={(verse) => { void hfb.projectContextualSuggestion(verse); }}
-                  onDismiss={hfb.dismissContextualSuggestions}
-                />
+                {hfbStore.hfbContextEnabled && (
+                  <HFBContextualSuggestions
+                    onProject={(verse) => { void hfb.projectContextualSuggestion(verse); }}
+                    onDismiss={hfb.dismissContextualSuggestions}
+                  />
+                )}
               </div>
             )}
             <div className="flex-1 overflow-y-auto bible-nav-scroll px-2 py-1.5 space-y-1">

@@ -365,6 +365,17 @@ meaning), and `THEMATIC_MAX_WINDOW_SCORE = 0.66`, a CEILING: very high
 similarity means the speaker is effectively saying the verse, which is quote
 mode's question.
 
+### It runs beside quote mode, as a switch inside it
+
+Since 2026-12-29 there are two sub-modes, Ref and Quote, and Quote carries a
+`+ Context` switch (`hfbContextEnabled`, off by default because it sends speech
+to an AI vendor). Both engines hear the same speech; either or both may answer.
+The quote pill sits on top, a verse it shows is not repeated below it
+(`hfbContextualDedup.ts`, applied when drawing), and each is projected or
+dismissed without touching the other. The quote pill's page-wide Enter shortcut
+stands down inside `[data-context-suggestions]`: without that, Enter on a context
+row projects the QUOTE.
+
 ### The AI judge: the tracker decides WHEN, the model decides WHICH
 
 Added 2026-12-29 (`thematicJudge.ts`). It names the theme and scores up to three

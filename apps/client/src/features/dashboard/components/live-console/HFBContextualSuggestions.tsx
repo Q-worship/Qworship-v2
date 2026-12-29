@@ -1,12 +1,14 @@
 import { Check, X, Sparkles, Ear, Church } from "lucide-react";
+import { withoutQuoted } from "../../lib/hfbContextualDedup";
 import { useHFBStore, type HFBContextualVerse } from "../../hooks/useHFBStore";
 
 /**
  * HFBContextualSuggestions — CONTEXTUAL MODE
  *
  * The thematic engine's answer: up to three ranked verses related to what the
- * preacher is DISCUSSING, shown in the same panel as the verbatim pill and
- * deliberately not looking like it.
+ * preacher is DISCUSSING. A switch inside quote mode, so it sits UNDER the
+ * verbatim pill, which is the surer claim, and deliberately does not look
+ * like it. Either, both or neither may be on screen.
  *
  * WHY IT LOOKS DIFFERENT, which is the whole point. A verbatim pill claims the
  * preacher is reading this verse, and an operator can check that in two
@@ -55,13 +57,18 @@ const held = (ms: number) => {
 };
 
 export function HFBContextualSuggestions({ onProject, onDismiss }: Props) {
-  const verses = useHFBStore((s) => s.hfbContextualVerses);
+  const suggested = useHFBStore((s) => s.hfbContextualVerses);
+  const quoted = useHFBStore((s) => s.hfbSuggestedVerse);
+  const verses = withoutQuoted(suggested, quoted);
   const theme = useHFBStore((s) => s.hfbContextualTheme);
   const progress = useHFBStore((s) => s.hfbContextualProgress);
 
   // Silence is the normal answer for this engine, so it says WHICH silence
   // rather than leaving a blank space that reads as something being broken.
   if (verses.length === 0) {
+    // The quote pill is already answering, and it explains the quiet better
+    // than "this sounds like prayer" would while somebody reads scripture.
+    if (quoted && (suggested.length > 0 || progress.reciting)) return null;
     if (progress.reciting) {
       return (
         <p className="flex items-center gap-1.5 text-[10px] text-gray-600 italic px-1">
@@ -105,7 +112,10 @@ export function HFBContextualSuggestions({ onProject, onDismiss }: Props) {
   const longest = Math.max(...verses.map((v) => v.heldMs));
 
   return (
-    <div className="px-2.5 py-2 rounded-lg border border-dashed border-[#A78BFA]/50 bg-[#A78BFA]/10">
+    <div
+      data-context-suggestions
+      className="px-2.5 py-2 rounded-lg border border-dashed border-[#A78BFA]/50 bg-[#A78BFA]/10"
+    >
       <div className="flex items-center justify-between mb-1.5">
         <div className="flex items-center gap-1.5 min-w-0">
           <Sparkles className="w-3 h-3 text-[#A78BFA] shrink-0" />
@@ -143,7 +153,7 @@ export function HFBContextualSuggestions({ onProject, onDismiss }: Props) {
                     className="text-[10px] font-bold text-[#A78BFA] tabular-nums shrink-0"
                     title="How directly the AI judged this verse to speak to the theme"
                   >
-                    {verse.confidence}%
+                    {verse.confidence}% related
                   </span>
                 )}
               </div>

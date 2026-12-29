@@ -63,7 +63,11 @@ export function useHFBContextualMode({ projectVerse }: UseHFBContextualModeParam
   const pendingRef = useRef<{ verses: HFBContextualVerse[]; theme: string } | null>(null);
   const dwellTimerRef = useRef<number | null>(null);
 
-  const isContextualMode = () => useHFBStore.getState().hfbSubMode === "contextual";
+  // Runs beside quote mode, never instead of it.
+  const isContextualMode = () => {
+    const { hfbSubMode, hfbContextEnabled } = useHFBStore.getState();
+    return hfbSubMode === "quote" && hfbContextEnabled;
+  };
 
   const clearDwellTimer = () => {
     if (dwellTimerRef.current !== null) {
@@ -78,8 +82,20 @@ export function useHFBContextualMode({ projectVerse }: UseHFBContextualModeParam
     useHFBStore.getState().setHfbContextualVerses(verses, theme);
   }, []);
 
-  // A timer outliving the console would fire into a dead store.
-  useEffect(() => clearDwellTimer, []);
+  // A timer outliving the console would fire into a dead store, and one
+  // outliving a switch-off would bring back a set from before it.
+  const active = useHFBStore((s) => s.hfbSubMode === "quote" && s.hfbContextEnabled);
+  useEffect(() => {
+    return () => {
+      clearDwellTimer();
+      pendingRef.current = null;
+    };
+  }, [active]);
+
+  /** A new socket counts from one again; keeping the old count would drop its first messages. */
+  const onSocketOpen = useCallback(() => {
+    lastSeqRef.current = 0;
+  }, []);
 
   /**
    * Take one set of ranked candidates from the server.
@@ -208,5 +224,5 @@ export function useHFBContextualMode({ projectVerse }: UseHFBContextualModeParam
     projectVerse(verse.book, verse.chapter, verse.verse, text);
   }, [projectVerse, dismissSuggestions]);
 
-  return { onServerSuggestions, onServerProgress, dismissSuggestions, projectSuggestion };
+  return { onSocketOpen, onServerSuggestions, onServerProgress, dismissSuggestions, projectSuggestion };
 }

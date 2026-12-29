@@ -38,6 +38,9 @@ export function HFBQuoteSuggestionPill({ onConfirm, onDismiss }: Props) {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      // On a context row, Enter means THAT row. This shortcut is page-wide and
+      // would otherwise project the quote instead of the verse in focus.
+      if (target?.closest("[data-context-suggestions]")) return;
       if (e.key === "Enter") {
         e.preventDefault();
         onConfirm();

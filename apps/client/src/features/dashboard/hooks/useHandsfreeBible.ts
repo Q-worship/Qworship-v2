@@ -1136,7 +1136,10 @@ export const useHandsfreeBible = ({
       lastServerProjectionAtRef.current = 0;
       // Re-announce the sub-mode: a reconnected server knows nothing of it,
       // and a silent engine looks identical to one with nothing to say.
-      sendHfbSubModeToServer(useHFBStore.getState().hfbSubMode);
+      quoteMode.onSocketOpen();
+      contextualMode.onSocketOpen();
+      const { hfbSubMode: mode, hfbContextEnabled: context } = useHFBStore.getState();
+      sendHfbSubModeToServer(mode, context);
     },
     onVerseSuggestion: quoteMode.onServerSuggestion, // QUOTE MODE (trial)
     onThematicSuggestions: contextualMode.onServerSuggestions, // CONTEXTUAL MODE
@@ -1443,13 +1446,13 @@ export const useHandsfreeBible = ({
     },
   });
 
-  // Keep the server's engines in step with the toggle. One message covers
-  // both: quote and contextual are mutually exclusive on the server because
-  // they are one panel to the operator.
+  // Keep the server's engines in step with the toggles. One message covers
+  // both, because context only ever runs beside quote mode.
   const hfbSubMode = useHFBStore((s) => s.hfbSubMode);
+  const hfbContextEnabled = useHFBStore((s) => s.hfbContextEnabled);
   useEffect(() => {
-    sendHfbSubModeToServer(hfbSubMode);
-  }, [hfbSubMode, sendHfbSubModeToServer]);
+    sendHfbSubModeToServer(hfbSubMode, hfbContextEnabled);
+  }, [hfbSubMode, hfbContextEnabled, sendHfbSubModeToServer]);
 
   // Keep the voice socket aware of manual clicks and projections originating
   // outside HFB. Contextual commands can then preserve the active book without
