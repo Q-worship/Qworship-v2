@@ -5,6 +5,7 @@ import {
   type ThematicSuggestion,
   type TrackerOptions,
 } from "./thematicTracker.js";
+import type { ThematicJudge } from "./thematicJudge.js";
 
 /**
  * The contextual suggestion engine: speech in, occasionally a verse out.
@@ -127,10 +128,32 @@ export const THEMATIC_MAX_WINDOW_SCORE = 0.66;
 /** Candidates fetched per window, before the tracker filters them. */
 const SEARCH_LIMIT = 10;
 
+/**
+ * Candidates offered to the AI judge, and the speech it reads.
+ *
+ * Both wider than the tracker's. Retrieval often has the right verse in the
+ * twenties rather than the top eight, and a model, unlike an embedding, does
+ * not average a longer passage into generic devotional meaning.
+ */
+const JUDGE_CANDIDATES = 30;
+const JUDGE_SPEECH_WORDS = 150;
+
+/** A suggestion as the panel shows it. */
+export interface JudgedSuggestion extends ThematicSuggestion {
+  /** 0-100 from the AI judge; null when it did not answer. Never the similarity score. */
+  confidence: number | null;
+}
+
 export interface ThematicEngineOptions extends TrackerOptions {
   windowWords?: number;
   strideWords?: number;
   maxWindowScore?: number;
+  /**
+   * Chooses and scores the verses once the tracker says there is something to
+   * say. OPT-IN: without it the engine sends speech nowhere, which is what
+   * lets the corpus replays run over real churches' sermons.
+   */
+  judge?: ThematicJudge;
   /** Injectable so a replay can score 587 sermons without a live search. */
   search?: (query: string, limit: number) => Promise<RankedCandidate[]>;
 }
@@ -146,13 +169,18 @@ const defaultSearch = async (query: string, limit: number): Promise<RankedCandid
   }));
 };
 
+const refOf = (c: RankedCandidate) => `${c.book} ${c.chapter}:${c.verse}`;
+
 export class ThematicEngine {
   private readonly tracker: ThematicTracker;
   private readonly windowWords: number;
   private readonly strideWords: number;
   private readonly maxWindowScore: number;
   private readonly search: (query: string, limit: number) => Promise<RankedCandidate[]>;
+  private readonly judge?: ThematicJudge;
   private words: string[] = [];
+  /** A longer tail of the same speech, for the judge only. */
+  private speech: string[] = [];
   /** New words heard since the window was last scored. */
   private sinceEval = 0;
   /**
@@ -163,25 +191,34 @@ export class ThematicEngine {
    * as a moment ago". Returning [] would blink the panel off and on every few
    * seconds, which reads as a fault.
    */
-  private current: ThematicSuggestion[] = [];
+  private current: JudgedSuggestion[] = [];
+  private currentTheme = "";
+  /** The tracker's set the judge last answered for, so it is asked once per change. */
+  private judgedKey = "";
+  private judgementCount = 0;
   private evaluationCount = 0;
   private skippedCount = 0;
   private lastWindowSkipped = false;
 
-  constructor({ windowWords, strideWords, maxWindowScore, search, ...trackerOptions }: ThematicEngineOptions = {}) {
+  constructor({ windowWords, strideWords, maxWindowScore, search, judge, ...trackerOptions }: ThematicEngineOptions = {}) {
     this.tracker = new ThematicTracker(trackerOptions);
     this.windowWords = windowWords ?? THEMATIC_WINDOW_WORDS;
     this.strideWords = Math.max(1, strideWords ?? THEMATIC_STRIDE_WORDS);
     this.maxWindowScore = maxWindowScore ?? THEMATIC_MAX_WINDOW_SCORE;
     this.search = search ?? defaultSearch;
+    this.judge = judge;
   }
 
   /** A new sermon, or the operator cleared the panel. */
   reset(): void {
     this.tracker.reset();
     this.words = [];
+    this.speech = [];
     this.sinceEval = 0;
     this.current = [];
+    this.currentTheme = "";
+    this.judgedKey = "";
+    this.judgementCount = 0;
     this.evaluationCount = 0;
     this.skippedCount = 0;
     this.lastWindowSkipped = false;
@@ -193,11 +230,12 @@ export class ThematicEngine {
    * Usually an empty array. A caller should treat that as the normal answer
    * and show nothing, not as a failure to find something.
    */
-  async observeUtterance(text: string, now: number = Date.now()): Promise<ThematicSuggestion[]> {
+  async observeUtterance(text: string, now: number = Date.now()): Promise<JudgedSuggestion[]> {
     const incoming = (text ?? "").trim().split(/\s+/).filter(Boolean);
     if (incoming.length === 0) return [];
 
     this.words = [...this.words, ...incoming].slice(-this.windowWords);
+    if (this.judge) this.speech = [...this.speech, ...incoming].slice(-JUDGE_SPEECH_WORDS);
     this.sinceEval += incoming.length;
     // Below about a third of a window there is not yet enough context for
     // "what is this about" to mean anything, and an early wrong answer is how
@@ -210,7 +248,10 @@ export class ThematicEngine {
 
     this.sinceEval = 0;
     this.evaluationCount += 1;
-    const ranked = await this.search(this.words.join(" "), SEARCH_LIMIT);
+    const ranked = await this.search(
+      this.words.join(" "),
+      this.judge ? JUDGE_CANDIDATES : SEARCH_LIMIT,
+    );
 
     // Too close: the speaker is reciting rather than teaching. The window is
     // SKIPPED, not observed -- the tracker never sees it, so no streak
@@ -224,8 +265,68 @@ export class ThematicEngine {
     }
     this.lastWindowSkipped = false;
 
-    this.current = this.tracker.observe(ranked, now);
+    // The tracker sees the same shortlist with or without a judge, so its
+    // measured behaviour does not change when one is attached.
+    const gated = this.tracker.observe(ranked.slice(0, SEARCH_LIMIT), now);
+    return this.settle(gated, ranked);
+  }
+
+  /** Decide what the panel shows, given what the tracker let through. */
+  private async settle(
+    gated: ThematicSuggestion[],
+    ranked: RankedCandidate[],
+  ): Promise<JudgedSuggestion[]> {
+    const key = gated.map(refOf).join("|");
+    const unscored = () => gated.map((s) => ({ ...s, confidence: null }));
+
+    if (gated.length === 0 || !this.judge) {
+      this.judgedKey = "";
+      this.currentTheme = "";
+      this.current = unscored();
+      return this.current;
+    }
+    // Same set as last time: the answer stands, and asking again would pay for
+    // confidences that wobble a point or two on screen.
+    if (key === this.judgedKey) return this.current;
+
+    const evaluation = this.evaluationCount;
+    const inRanked = new Set(ranked.map(refOf));
+    const pool = [...ranked, ...gated.filter((s) => !inRanked.has(refOf(s)))];
+    this.judgementCount += 1;
+    const verdict = await this.judge(this.speech.join(" "), pool);
+    // A newer window was scored while this waited; its answer is the current one.
+    if (evaluation !== this.evaluationCount) return this.current;
+
+    if (!verdict) {
+      // Left unjudged, so the next window asks again.
+      this.judgedKey = "";
+      this.currentTheme = "";
+      this.current = unscored();
+      return this.current;
+    }
+    this.judgedKey = key;
+    this.currentTheme = verdict.theme;
+    // A verse the judge raised from further down has no streak of its own, so
+    // it carries the subject's: it is on screen because that subject held.
+    const heldMs = Math.max(...gated.map((s) => s.heldMs));
+    const windowsHeld = Math.max(...gated.map((s) => s.windowsHeld));
+    this.current = verdict.verses.map(({ candidate, confidence }) => ({
+      ...candidate,
+      heldMs,
+      windowsHeld,
+      confidence,
+    }));
     return this.current;
+  }
+
+  /** The judge's name for what is on screen, or "" when nothing is or it did not answer. */
+  get theme(): string {
+    return this.current.length > 0 ? this.currentTheme : "";
+  }
+
+  /** Times the AI was asked. Diagnostics and cost only. */
+  get judgements(): number {
+    return this.judgementCount;
   }
 
   /** How many verses are currently building evidence. Diagnostics only. */

@@ -365,6 +365,17 @@ meaning), and `THEMATIC_MAX_WINDOW_SCORE = 0.66`, a CEILING: very high
 similarity means the speaker is effectively saying the verse, which is quote
 mode's question.
 
+### The AI judge: the tracker decides WHEN, the model decides WHICH
+
+Added 2026-12-29 (`thematicJudge.ts`). It names the theme and scores up to three
+verses against it, and the panel shows both. It picks by number from retrieved
+candidates, so it cannot invent a reference; when it does not answer, the
+engine's own verses show with no confidence rather than a made-up one. It is
+opt-in on `ThematicEngine` and only the live socket passes it — keep it that
+way, or the corpus replays start sending churches' sermons to a vendor.
+Measured on four invented scripts only (`pnpm tune:thematic-judge`), never on a
+real sermon. Groq's free tier carries one church at a time.
+
 ### Do not re-run these — they were tried and measured
 
 - **Hubness / IDF suppression of over-connected verses.** Built, and removed the

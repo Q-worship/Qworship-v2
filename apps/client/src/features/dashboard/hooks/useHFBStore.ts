@@ -67,10 +67,11 @@ export type HFBSubMode = 'reference' | 'quote' | 'contextual';
  * CONTEXTUAL MODE: one of the thematic engine's ranked candidates.
  *
  * Deliberately NOT an HFBSuggestedVerse. A verbatim suggestion claims the
- * preacher is reading this verse and carries a real confidence derived from
- * how many consecutive words matched; this claims only that the verse is
- * related, and its similarity score stays on the server. What the operator is
- * shown instead is how long it has been held, which is a measured fact.
+ * preacher is reading this verse, and its confidence counts consecutive words
+ * matched. This claims only that the verse is related, and its confidence is
+ * an AI's judgement of how directly it speaks to the theme. The similarity
+ * score behind retrieval still stays on the server: it cannot tell right
+ * verses from wrong ones.
  */
 export interface HFBContextualVerse {
   book: string;
@@ -82,6 +83,8 @@ export interface HFBContextualVerse {
   /** Consecutive windows of speech it has held near the top. */
   windowsHeld: number;
   heldMs: number;
+  /** 0-100; null when the AI did not answer, in which case none is shown. */
+  confidence: number | null;
 }
 
 /** CONTEXTUAL MODE: activity, deliberately carrying no reference. */
@@ -309,7 +312,9 @@ interface HFBStore {
   // CONTEXTUAL MODE
   /** Ranked, at most three. Empty is the normal answer, not a failure. */
   hfbContextualVerses: HFBContextualVerse[];
-  setHfbContextualVerses: (verses: HFBContextualVerse[]) => void;
+  /** What the AI says those verses are about; "" when it did not say. */
+  hfbContextualTheme: string;
+  setHfbContextualVerses: (verses: HFBContextualVerse[], theme?: string) => void;
   /**
    * Whether the engine is getting anywhere, with no claim about what.
    *
@@ -382,10 +387,13 @@ export const useHFBStore = create<HFBStore>((set, get) => ({
     hfbSubMode: mode,
     hfbSuggestedVerse: null,
     hfbContextualVerses: [],
+    hfbContextualTheme: "",
     hfbContextualProgress: { forming: 0, needed: 0, reciting: false },
   }),
   hfbContextualVerses: [],
-  setHfbContextualVerses: (verses) => set({ hfbContextualVerses: verses }),
+  hfbContextualTheme: "",
+  setHfbContextualVerses: (verses, theme = "") =>
+    set({ hfbContextualVerses: verses, hfbContextualTheme: theme }),
   hfbContextualProgress: { forming: 0, needed: 0, reciting: false },
   setHfbContextualProgress: (progress) => set({ hfbContextualProgress: progress }),
   hfbSuggestedVerse: null,
@@ -572,6 +580,7 @@ export const useHFBStore = create<HFBStore>((set, get) => ({
     hfbCurrentProjected: null,
     hfbSuggestedVerse: null,
     hfbContextualVerses: [],
+    hfbContextualTheme: "",
     hfbContextualProgress: { forming: 0, needed: 0, reciting: false },
     hfbLastLatencyMs: null,
     hfbLastLatencySource: null,

@@ -22,6 +22,7 @@
     "test:vendor-alert": "tsx tests/vendor-alert.test.ts",
     "test:thematic": "tsx tests/thematic-tracker.test.ts",
     "test:thematic-engine": "tsx tests/thematic-engine.test.ts",
+    "test:thematic-judge": "tsx tests/thematic-judge.test.ts",
     "seed:demo": "tsx tests/seed-demo-network.ts",
     "import:bible-export": "tsx src/scripts/import-wide-bible-export.ts",
     "audit:bible": "tsx src/scripts/audit-bible-database.ts",
@@ -48,7 +49,8 @@
     "snapshot:verses": "tsx src/scripts/build-verse-snapshot.ts",
     "search:verses": "tsx src/scripts/search-verses.ts",
     "measure:thematic": "tsx src/scripts/measure-thematic.ts",
-    "tune:thematic": "tsx src/scripts/tune-thematic.ts"
+    "tune:thematic": "tsx src/scripts/tune-thematic.ts",
+    "tune:thematic-judge": "tsx src/scripts/tune-thematic-judge.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1020.0",

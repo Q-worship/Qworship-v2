@@ -13,22 +13,18 @@ import { useHFBStore, type HFBContextualVerse } from "../../hooks/useHFBStore";
  * seconds against the words being spoken. This claims only that a verse is
  * related, and checking THAT is interpretation, done under time pressure. The
  * two must never be mistaken for each other: different colour, different
- * wording, and no confidence bar.
+ * wording, and a plain number here where the verbatim pill has a bar.
  *
- * WHAT IS SHOWN, AND WHAT IS NOT:
+ * WHAT IS SHOWN:
  *
- *  - **Three, ranked.** The engine's real output is a ranked list; showing one
- *    pick throws that away and is wrong more often than it needs to be.
- *  - **Time held, never a percentage.** Three rows reading "0.83 / 0.79 /
- *    0.74" give an operator nothing to choose with, sit next to a verbatim
- *    score that IS real, and would imply a precision the similarity score does
- *    not have. How long a verse has been held is a measured fact. Rank order
- *    already carries "this one is closest".
- *  - **No theme labels yet.** The design groups the three under a shared
- *    parent with short distinguishing labels ("sacrificial" / "of enemies").
- *    That needs the theme hierarchy, which is not built — so the verse text is
- *    what distinguishes the rows, rather than a label invented here. Inventing
- *    one would be asserting a taxonomy the engine does not have.
+ *  - **Up to three, most related first.** The engine's real output is a ranked
+ *    list; showing one pick throws that away.
+ *  - **The theme, when the AI named one.** The scores are scores AGAINST it,
+ *    so showing them without it would leave the operator nothing to check.
+ *  - **A confidence per verse: the AI's judgement of how directly it speaks to
+ *    that theme.** Never the similarity score, which cannot tell a right verse
+ *    from a wrong one. When the AI did not answer there is no number at all,
+ *    rather than one made up to fill the space.
  *
  * NOTHING HERE PROJECTS. Project hands off to the same path a confirmed quote
  * takes.
@@ -40,15 +36,11 @@ import { useHFBStore, type HFBContextualVerse } from "../../hooks/useHFBStore";
  * silences: it has nothing, it is getting somewhere, and it is deliberately
  * not listening because the speaker is reciting rather than teaching.
  *
- * WHAT IT STILL WILL NOT SAY IS THE SUBJECT. There is no theme in this engine
- * to name — no taxonomy, no subject detection; it retrieves verses and counts
- * agreement between them. The nearest nameable thing is the passage leading
- * before the gate, and that is precisely what the gate exists to suppress: on
- * real sermons it is routinely a census line or a thanksgiving formula.
- * "Finding scriptures about Numbers 2" would be worse than silence — broken
- * AND wrong — and would spend the credibility the quiet is buying. How CLOSE
- * the engine is can be said honestly; what it is close to cannot, until the
- * hierarchy exists.
+ * WHILE WAITING IT DOES NOT NAME A SUBJECT. The AI is asked only once the
+ * engine has something to say, so before that there is no theme to report --
+ * just the passage leading before the gate, which is exactly what the gate
+ * exists to suppress. How CLOSE the engine is can be said honestly; what it is
+ * close to cannot.
  */
 
 interface Props {
@@ -64,6 +56,7 @@ const held = (ms: number) => {
 
 export function HFBContextualSuggestions({ onProject, onDismiss }: Props) {
   const verses = useHFBStore((s) => s.hfbContextualVerses);
+  const theme = useHFBStore((s) => s.hfbContextualTheme);
   const progress = useHFBStore((s) => s.hfbContextualProgress);
 
   // Silence is the normal answer for this engine, so it says WHICH silence
@@ -107,8 +100,8 @@ export function HFBContextualSuggestions({ onProject, onDismiss }: Props) {
     );
   }
 
-  // The longest-held candidate dates the group: it is the one that has been
-  // on the preacher's subject longest, and the tracker ranks by exactly that.
+  // The longest-held candidate dates the group: it has been on the preacher's
+  // subject longest.
   const longest = Math.max(...verses.map((v) => v.heldMs));
 
   return (
@@ -120,7 +113,7 @@ export function HFBContextualSuggestions({ onProject, onDismiss }: Props) {
             Related
           </span>
           <span className="text-[9px] text-violet-200/70 truncate">
-            to what is being discussed
+            {theme ? <>to <strong className="text-violet-100">{theme}</strong></> : "to what is being discussed"}
           </span>
         </div>
         <span
@@ -145,9 +138,14 @@ export function HFBContextualSuggestions({ onProject, onDismiss }: Props) {
                 <span className="text-[11px] font-bold text-violet-100 truncate">
                   {verse.reference}
                 </span>
-                <span className="text-[8px] text-[#A78BFA]/50 tabular-nums shrink-0">
-                  {held(verse.heldMs)}
-                </span>
+                {verse.confidence !== null && (
+                  <span
+                    className="text-[10px] font-bold text-[#A78BFA] tabular-nums shrink-0"
+                    title="How directly the AI judged this verse to speak to the theme"
+                  >
+                    {verse.confidence}%
+                  </span>
+                )}
               </div>
               <p className="text-[10px] text-gray-400 leading-snug line-clamp-2">
                 {verse.text}

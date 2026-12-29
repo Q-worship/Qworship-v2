@@ -6,6 +6,7 @@ import { FastBibleParser } from "./fast-bible-parser.js";
 import { isBibleVersionCode } from "./bible-translations.js";
 import { kjvQuoteIndex, normalizeQuoteText } from "./handsfreeBible/kjvQuoteIndex.js";
 import { ThematicEngine } from "./semantic/thematicEngine.js";
+import { judgeWithAI } from "./semantic/thematicJudge.js";
 import jwt from "jsonwebtoken";
 import type { IncomingMessage } from "http";
 import { getJwtSecret } from "../auth/auth.middleware.js";
@@ -697,7 +698,11 @@ export function setupAudioSocket(server: Server) {
             ws.send(JSON.stringify({ type: "thematic_progress", ...progress }));
           }
 
-          const key = suggestions.map((s) => `${s.book} ${s.chapter}:${s.verse}`).join("|");
+          // Confidence is part of the key: the same verses re-scored for a new
+          // theme is a change the operator should see.
+          const key = suggestions
+            .map((s) => `${s.book} ${s.chapter}:${s.verse}=${s.confidence}`)
+            .join("|");
           // Send a change, including a change to nothing -- otherwise the
           // panel keeps showing a theme the preacher has left. Resending an
           // unchanged set every stride would restart its fade.
@@ -708,6 +713,7 @@ export function setupAudioSocket(server: Server) {
             type: "thematic_suggestions",
             seq: contextualSequence,
             matchedVersion: "kjv",
+            theme: engine.theme,
             suggestions: suggestions.map((s) => ({
               book: s.book,
               chapter: s.chapter,
@@ -715,6 +721,7 @@ export function setupAudioSocket(server: Server) {
               text: s.text,
               windowsHeld: s.windowsHeld,
               heldMs: s.heldMs,
+              confidence: s.confidence,
             })),
             serverDetectedAt: Date.now(),
           }));
@@ -1340,7 +1347,7 @@ export function setupAudioSocket(server: Server) {
               // A fresh engine per entry to the mode: the evidence it has
               // accumulated belongs to the stretch of speech the operator was
               // listening to, and re-entering is a new question.
-              contextualEngine = new ThematicEngine();
+              contextualEngine = new ThematicEngine({ judge: judgeWithAI });
               contextualLastSent = "";
               contextualLastProgress = "";
               contextualModeEnabled = true;

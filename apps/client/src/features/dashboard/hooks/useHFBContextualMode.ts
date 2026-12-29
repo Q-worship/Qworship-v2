@@ -60,7 +60,7 @@ export function useHFBContextualMode({ projectVerse }: UseHFBContextualModeParam
   /** When the set currently on screen was put there, for the dwell floor. */
   const shownAtRef = useRef(0);
   /** A change held back by the dwell. Only the latest is kept. */
-  const pendingRef = useRef<HFBContextualVerse[] | null>(null);
+  const pendingRef = useRef<{ verses: HFBContextualVerse[]; theme: string } | null>(null);
   const dwellTimerRef = useRef<number | null>(null);
 
   const isContextualMode = () => useHFBStore.getState().hfbSubMode === "contextual";
@@ -73,9 +73,9 @@ export function useHFBContextualMode({ projectVerse }: UseHFBContextualModeParam
   };
 
   /** Put a set on screen now, and start its dwell. */
-  const show = useCallback((verses: HFBContextualVerse[]) => {
+  const show = useCallback((verses: HFBContextualVerse[], theme = "") => {
     shownAtRef.current = Date.now();
-    useHFBStore.getState().setHfbContextualVerses(verses);
+    useHFBStore.getState().setHfbContextualVerses(verses, theme);
   }, []);
 
   // A timer outliving the console would fire into a dead store.
@@ -91,6 +91,7 @@ export function useHFBContextualMode({ projectVerse }: UseHFBContextualModeParam
    */
   const onServerSuggestions = useCallback((data: {
     seq: number;
+    theme?: string;
     suggestions: Array<{
       book: string;
       chapter: number;
@@ -98,6 +99,7 @@ export function useHFBContextualMode({ projectVerse }: UseHFBContextualModeParam
       text: string;
       windowsHeld: number;
       heldMs: number;
+      confidence?: number | null;
     }>;
   }) => {
     if (!isContextualMode()) return;
@@ -114,7 +116,9 @@ export function useHFBContextualMode({ projectVerse }: UseHFBContextualModeParam
       text: s.text,
       windowsHeld: s.windowsHeld,
       heldMs: s.heldMs,
+      confidence: s.confidence ?? null,
     }));
+    const theme = data.theme ?? "";
 
     const current = useHFBStore.getState().hfbContextualVerses;
     const elapsed = Date.now() - shownAtRef.current;
@@ -139,21 +143,21 @@ export function useHFBContextualMode({ projectVerse }: UseHFBContextualModeParam
       current.length > 0 && verses.some((v) => v.reference === current[0].reference);
 
     if (current.length > 0 && !keepsLead && elapsed < MIN_DWELL_MS) {
-      pendingRef.current = verses;
+      pendingRef.current = { verses, theme };
       clearDwellTimer();
       dwellTimerRef.current = window.setTimeout(() => {
         dwellTimerRef.current = null;
         const queued = pendingRef.current;
         pendingRef.current = null;
         // The operator may have dismissed or left the mode while this waited.
-        if (queued && isContextualMode()) show(queued);
+        if (queued && isContextualMode()) show(queued.verses, queued.theme);
       }, MIN_DWELL_MS - elapsed);
       return;
     }
 
     clearDwellTimer();
     pendingRef.current = null;
-    show(verses);
+    show(verses, theme);
   }, [show]);
 
   /**

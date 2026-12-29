@@ -91,6 +91,8 @@ interface RealtimeSocketProps {
   onThematicSuggestions?: (data: {
     seq: number;
     matchedVersion: string;
+    /** The AI's name for the subject, or "" when it did not answer. */
+    theme?: string;
     suggestions: Array<{
       book: string;
       chapter: number;
@@ -98,8 +100,10 @@ interface RealtimeSocketProps {
       text: string;
       /** Consecutive windows of speech this verse has held near the top. */
       windowsHeld: number;
-      /** How long it has been held, for "held 40s". Never a percentage. */
+      /** How long it has been held, for "held 40s". */
       heldMs: number;
+      /** 0-100, how related the AI judged it to the theme; null when it did not answer. */
+      confidence?: number | null;
     }>;
     serverDetectedAt?: number;
   }) => void;

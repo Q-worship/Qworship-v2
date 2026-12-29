@@ -341,7 +341,9 @@ Not a choice between them. The intended layering:
   Because siblings stay live in the tree model, the candidates are usually
   siblings under one parent, so the panel needs one header and three short
   distinguishing labels rather than three near-identical rows.
-- **Labels, not a score, and elapsed time rather than a percentage.** With
+- **REVERSED 2026-12-29: a confidence IS now shown.** See *The AI judge
+  (2026-12-29)*. What was settled before that, and still true of the similarity
+  score: **Labels, not a score, and elapsed time rather than a percentage.** With
   several pills the reasoning matters MORE, not less: three rows reading
   "related · 0.83 / 0.79 / 0.74" give the operator nothing to choose with and
   they will take the top one every time, which is the single-pill design with
@@ -1226,7 +1228,7 @@ free of that tension.
 8. **Have somebody watch the panel through a real sermon.** 13 suggestions per
    1,000 words is a panel refreshing every ~35 seconds; whether that is useful
    or wallpaper is now a judgement call, not a measurement.
-10. **LLM rerank** over the closed candidate list.
+10. ~~**LLM rerank** over the closed candidate list.~~ BUILT 2026-12-29. See *The AI judge (2026-12-29)*.
 11. **Manuscript priming**, if the sermons integration proves out.
 
 ### A note on feedback
@@ -1234,6 +1236,48 @@ free of that tension.
 Even a thumbs up/down on the pill would, over a few months, produce the only
 ground truth that really matters — what an operator would actually have picked.
 Worth building in from the first version rather than retrofitting.
+
+## The AI judge (2026-12-29)
+
+`thematicJudge.ts`. The tracker still decides WHEN to speak, unchanged; the
+judge then decides WHICH verses and how related each is.
+
+- It is offered the top 30 retrieved verses (the tracker still sees 10) and the
+  last 150 words, names the theme, and picks up to three by NUMBER. A reference
+  that was not retrieved cannot come back.
+- Confidence is the model's judgement against a written rubric, shown beside the
+  theme it was judged against. That is what changed since the percentage was
+  refused: there was no theme then, so a number answered no question. It is
+  still not a calibrated probability. Below 60 is not shown, and the judge may
+  choose nothing, which is the intended answer to Numbers 2.
+- Asked once per change in the tracker's set, not once per window.
+- No answer (no key, timeout at 5s, refusal, bad JSON) falls back to the
+  engine's own verses with NO number.
+- `ThematicEngine` takes the judge as an option and only the live socket passes
+  one, so `measure:thematic` never sends a stored sermon to a vendor.
+- `THEMATIC_AI_PROVIDER` = `groq` | `openai` | `off` (default: whichever has a
+  key, Groq first). `THEMATIC_AI_MODEL` overrides the model.
+
+**First measurement, four invented scripts, gpt-oss-120b on Groq.** Not real
+sermons, and the prompt was tightened after seeing an earlier partial run of
+the same scripts, so read it as encouraging rather than proven.
+
+- Forgiveness: 7 judgements, 6 with a clearly right verse on top (Matthew 6:14,
+  18:21, 18:27; 90-95%). The seventh was weak: Colossians 4:6 at 78%.
+- Numbers 2:11, which the tracker alone shows at 144 words, was replaced by
+  Matthew 18:21 at 95%.
+- Plain anxiety: 3 judgements, two shown (2 Corinthians 4:8, James 5:13), one
+  declined (Matthew 24, which the tracker alone shows). Usable, but never
+  Philippians 4:6 or Matthew 6:25. Worship stayed silent.
+- ~0.4-1.1s per answer; the first in each run timed out or came close.
+- gpt-oss-20b was close on forgiveness but put Psalms 56:11 (fear of men) at
+  90% for worry. 120b is the default.
+- ~2,000 tokens a call and about three calls a minute, so Groq's free tier
+  (8,000 tokens a minute) carries ONE church at a time. Past that, verses show
+  unscored.
+
+It cannot fix silence: the tracker says nothing on the oblique anxiety script,
+so the judge is never asked. Letting it speak there means changing the gate.
 
 ## Glossary
 
