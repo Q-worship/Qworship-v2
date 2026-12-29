@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
-import { FEATURES, YEARLY_DISCOUNT, type FeatureId } from "@qworship/shared";
+import { FEATURES, type FeatureId } from "@qworship/shared";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { UPGRADE_DIALOG_LAYER, UPGRADE_OVERLAY_LAYER } from "./layers";
 import { PlanOptionCards } from "@/components/plans/PlanOptionCards";
+import { PlanIntervalToggle } from "@/components/plans/PlanIntervalToggle";
 import { TopUpPacks } from "@/components/plans/TopUpPacks";
 import { useCapabilities } from "@/hooks/useCapabilities";
 import { useBillingOverview, usePurchaseTopUp, useStartSubscription } from "@/hooks/useBilling";
@@ -142,7 +143,7 @@ export function PlanSelectionModal({ open, onOpenChange, reason, focus = "plans"
               </p>
             )}
 
-            <IntervalToggle interval={interval} onChange={setInterval} />
+            <PlanIntervalToggle interval={interval} onChange={setInterval} />
           </header>
 
           <div className="mt-10">
@@ -188,38 +189,5 @@ export function PlanSelectionModal({ open, onOpenChange, reason, focus = "plans"
         </div>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/** Monthly or yearly, with the saving stated rather than implied. */
-function IntervalToggle({
-  interval,
-  onChange,
-}: {
-  interval: "month" | "year";
-  onChange: (next: "month" | "year") => void;
-}) {
-  return (
-    <div className="mt-6 flex items-center justify-center gap-3">
-      <div className="inline-flex rounded-lg bg-account-field p-1">
-        {(["month", "year"] as const).map((option) => (
-          <button
-            key={option}
-            type="button"
-            onClick={() => onChange(option)}
-            className={
-              option === interval
-                ? "rounded-md bg-[#00d2b4] px-4 py-1.5 text-xs font-semibold text-[#06231f]"
-                : "rounded-md px-4 py-1.5 text-xs font-medium text-gray-400 hover:text-white"
-            }
-          >
-            {option === "month" ? "Monthly" : "Yearly"}
-          </button>
-        ))}
-      </div>
-      <span className="text-xs font-semibold text-[#ffb020]">
-        {Math.round(YEARLY_DISCOUNT * 100)}% Discount
-      </span>
-    </div>
   );
 }

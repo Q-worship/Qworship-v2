@@ -1,98 +1,42 @@
 import { useState } from 'react'
-import {
-  formatPlanPrice,
-  onboardingPlans,
-  type PlanId,
-} from '@/lib/onboardingPlans'
+import { TRIAL_DAYS } from '@qworship/shared'
+import { PlanIntervalToggle } from '@/components/plans/PlanIntervalToggle'
+import { PlanOptionCards } from '@/components/plans/PlanOptionCards'
 
-interface PlanSelectionOverlayProps {
-  onProceedToCheckout: () => void
-  onStartFreeTrial: () => void
-}
-
-export function PlanSelectionOverlay({
-  onStartFreeTrial,
-}: PlanSelectionOverlayProps) {
-  const [selectedPlan, setSelectedPlan] = useState<PlanId>('standard')
+/**
+ * The plans, as signup shows them: the same cards as the in-app plan modal and
+ * the billing screen, so nobody signs up against a different product.
+ *
+ * It sells nothing. Everybody starts on the trial with no card asked for, so
+ * there is one live button, and Free says when it applies rather than
+ * offering a choice that would lead to the same place.
+ */
+export function PlanSelectionOverlay({ onStartFreeTrial }: { onStartFreeTrial: () => void }) {
+  const [interval, setInterval] = useState<'month' | 'year'>('year')
 
   return (
-    <div className="plan-selection">
-      <header className="plan-selection__header">
-        <h1 className="plan-selection__title">
-          Select a plan for
-          <br />
-          <span className="plan-selection__title-accent">
-            Q-worship Cloud Presentation Platform
-          </span>
+    <div className="bg-account-bg px-6 py-8 text-white sm:px-10">
+      <header className="mx-auto max-w-2xl text-center">
+        <h1 className="text-2xl font-bold sm:text-3xl">
+          Select a plan for <span className="text-[#ff2d8a]">Q-worship Cloud</span>
         </h1>
-        <p className="plan-selection__subtitle">
-          Try Q-worship Cloud Presentation free for 30 days on us — no credit
-          card required, no watermarks, no limits.
+        <p className="mt-3 text-sm text-gray-400">
+          Try everything in Standard free for {TRIAL_DAYS} days. No card required.
         </p>
-        <p className="plan-selection__instruction">
-          Choose the plan that&apos;s right for your church.
-        </p>
+        <PlanIntervalToggle interval={interval} onChange={setInterval} />
       </header>
 
-      {/* No billing toggle: there is no yearly plan, and the "25% Discount"
-          it advertised was never a product. */}
-
-      <div className="plan-selection__grid">
-        {onboardingPlans.map((plan) => {
-          const isSelected = selectedPlan === plan.id
-          const isPopular = plan.popular
-
-          return (
-            <article
-              key={plan.id}
-              className={`plan-selection__card${
-                isSelected ? ' plan-selection__card--selected' : ''
-              }${isPopular ? ' plan-selection__card--popular' : ''}`}
-            >
-              {plan.popularLabel ? (
-                <span className="plan-selection__badge">{plan.popularLabel}</span>
-              ) : null}
-
-              <h2 className="plan-selection__card-name">{plan.name}</h2>
-              <p className="plan-selection__card-price">{formatPlanPrice(plan)}</p>
-              {plan.description ? (
-                <p className="plan-selection__card-desc">{plan.description}</p>
-              ) : null}
-
-              <ul className="plan-selection__features">
-                {plan.features.map((feature) => (
-                  <li key={feature} className="plan-selection__feature">
-                    <span className="plan-selection__check" aria-hidden="true" />
-                    {feature}
-                  </li>
-                ))}
-              </ul>
-
-              <button
-                type="button"
-                className={`plan-selection__card-btn${
-                  isSelected && isPopular
-                    ? ' plan-selection__card-btn--primary'
-                    : ' plan-selection__card-btn--ghost'
-                }`}
-                onClick={() => setSelectedPlan(plan.id)}
-              >
-                {plan.ctaLabel}
-              </button>
-            </article>
-          )
-        })}
+      <div className="mt-10">
+        <PlanOptionCards
+          interval={interval}
+          currentPlanId={null}
+          canManage
+          busy={false}
+          onChoosePaid={onStartFreeTrial}
+          paidLabel={`Start ${TRIAL_DAYS}-day free trial`}
+          freeLabel="Yours after the trial"
+        />
       </div>
-
-      <footer className="plan-selection__footer">
-        <button
-          type="button"
-          className="plan-selection__footer-btn plan-selection__footer-btn--primary"
-          onClick={onStartFreeTrial}
-        >
-          Start free Trial
-        </button>
-      </footer>
     </div>
   )
 }
