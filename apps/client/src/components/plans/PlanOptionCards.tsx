@@ -25,15 +25,20 @@ import { Link } from "wouter";
 
 interface Props {
   interval: "month" | "year";
-  currentPlanId: "free" | "standard";
+  /** Null during signup, where nobody is on a plan yet. */
+  currentPlanId: "free" | "standard" | null;
   canManage: boolean;
   busy: boolean;
   onChoosePaid: () => void;
-  onChooseFree: () => void;
+  /** Absent when Free is not something to press; the button is then a caption. */
+  onChooseFree?: () => void;
+  /** Button wording, where "Downgrade" and "Choose" would be untrue. */
+  freeLabel?: string;
+  paidLabel?: string;
 }
 
 export const PlanOptionCards: React.FC<Props> = ({
-  interval, currentPlanId, canManage, busy, onChoosePaid, onChooseFree,
+  interval, currentPlanId, canManage, busy, onChoosePaid, onChooseFree, freeLabel, paidLabel,
 }) => (
   <div className="grid gap-6 lg:grid-cols-3">
     <PlanColumn
@@ -47,10 +52,10 @@ export const PlanOptionCards: React.FC<Props> = ({
         <Button
           variant="outline"
           className="w-full border-white/15 bg-transparent text-white hover:bg-white/5 disabled:opacity-40"
-          disabled={busy || !canManage || currentPlanId === "free"}
+          disabled={busy || !canManage || !onChooseFree || currentPlanId === "free"}
           onClick={onChooseFree}
         >
-          {currentPlanId === "free" ? "Current plan" : "Downgrade to Free"}
+          {freeLabel ?? (currentPlanId === "free" ? "Current plan" : "Downgrade to Free")}
         </Button>
       }
       current={currentPlanId === "free"}
@@ -74,7 +79,7 @@ export const PlanOptionCards: React.FC<Props> = ({
           disabled={busy || !canManage}
           onClick={onChoosePaid}
         >
-          {currentPlanId === "standard" ? "Change churches" : "Choose Standard"}
+          {paidLabel ?? (currentPlanId === "standard" ? "Change churches" : "Choose Standard")}
         </Button>
       }
       current={currentPlanId === "standard"}

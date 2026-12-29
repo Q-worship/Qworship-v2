@@ -499,24 +499,14 @@ live one of their own. A unique index would refuse that removal.
 
 ### 3. Signup never asks for a card, deliberately
 
-`PlanSelectionOverlay` takes an `onProceedToCheckout` prop that is NEVER
-CALLED. Its plan buttons only set local selection state; the one live control
-is "Start free Trial", and `OnboardingFlow` points both props at the same
-handler. Choosing Standard during signup is cosmetic — everybody lands on a
-trial.
+`PlanSelectionOverlay` shows the same `PlanOptionCards` as the in-app modal, but
+only Standard's button is live and it starts the trial; Free's is a caption.
+Everybody lands on a trial, so a second button would be cosmetic. The interval
+toggle changes the price shown and is not saved.
 
 That is the right behaviour and should stay: the trial is thirty days with no
 card, so a checkout at signup would ask for one before anybody has seen the
-product. The honest conversion moment is the trial-ended screen. The DEFECT
-is the dead prop, which implies a path that does not exist — delete it, or
-wire it only if card-up-front signup is actually wanted.
-
-Where the prop came from, since it is no longer visible in the tree: the
-duplicate `features/onboarding/` flow (deleted; last present in `d5feb8c`)
-held an older `PlanSelectionOverlay` whose footer had a real "Proceed to
-checkout" button calling it. The live copy kept the prop and lost the button.
-So wiring it is not inventing a flow from nothing — the markup is in history
-— but it is still a decision about card-up-front signup, not a tidy-up.
+product. The honest conversion moment is the trial-ended screen.
 
 Onboarding now DOES check slots: a second church costs one, the first never
 does, and an owner with no account yet always passes.

@@ -226,10 +226,7 @@ export function OnboardingFlow() {
       {phase === 'plans' ? (
         <OnboardingOverlay visible>
           <div className="onboarding-wide-modal">
-            <PlanSelectionOverlay
-              onProceedToCheckout={handleReachTrialWelcome}
-              onStartFreeTrial={handleReachTrialWelcome}
-            />
+            <PlanSelectionOverlay onStartFreeTrial={handleReachTrialWelcome} />
           </div>
         </OnboardingOverlay>
       ) : null}
