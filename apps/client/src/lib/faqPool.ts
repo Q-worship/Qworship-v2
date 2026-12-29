@@ -226,7 +226,7 @@ export const pricingFaqTeaserItems: FaqItem[] = [
     categoryId: 'pricing',
     question: 'Is there a free trial?',
     answer:
-      'Yes. Every paid plan includes a 30-day free trial with no credit card required, no watermarks, and no limits. Your trial starts automatically when you create an account.',
+      'Yes. Every new account gets one 30-day free trial of the Standard plan, with no credit card required and no watermarks. It includes every Standard feature, with 2 hours of hands-free Bible for the whole trial. Your trial starts automatically when you create an account.',
   },
   {
     id: 'pricing-live-console-vs-cloud',

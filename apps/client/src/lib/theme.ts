@@ -432,7 +432,7 @@ export const pricingFeatures = [
 export const pricingPageCopy: PricingPageCopy = {
   hero: {
     heading: { before: 'Simple Pricing for', accent: 'Every Church' },
-    body: 'Start your 30-day free trial today — no credit card required, no watermarks, no limits. One subscription covers your entire team on Mac and Windows.',
+    body: 'Start your 30-day free trial today — no credit card required, no watermarks. You get every Standard feature, with 2 hours of hands-free Bible. One subscription covers your entire team on Mac and Windows.',
     footnote: 'Your free trial starts automatically when you create an account.',
     platforms: [
       { id: 'windows', label: 'Windows', icon: 'windows' },
@@ -995,7 +995,7 @@ const liveConsoleProduct: PricingProductContent = {
     badge: 'QWORSHIP LIVE CONSOLE',
     heading: { before: 'Pricing for', accent: 'Q-worship Live Console' },
     subtitle:
-      'Start your 30-day free trial today — no credit card required, no watermarks, no limits. One subscription covers your entire team on Mac and Windows.',
+      'Start your 30-day free trial today — no credit card required, no watermarks. You get every Standard feature, with 2 hours of hands-free Bible. One subscription covers your entire team on Mac and Windows.',
     tagline: "Choose the plan that's right for your church.",
   },
   plans: liveConsolePlans,
@@ -1026,7 +1026,7 @@ const cloudProduct: PricingProductContent = {
     badge: 'QWORSHIP CLOUD',
     heading: { before: 'Pricing for', accent: 'Q-worship Cloud Presentation System' },
     subtitle:
-      'Start your 30-day free trial today — no credit card required, no watermarks, no limits. One subscription covers your entire team.',
+      'Start your 30-day free trial today — no credit card required, no watermarks. You get every Standard feature, with 2 hours of hands-free Bible. One subscription covers your entire team.',
     tagline: "Choose the plan that's right for your church.",
   },
   plans: cloudPlans,
