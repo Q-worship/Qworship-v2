@@ -1291,10 +1291,11 @@ export function setupAudioSocket(server: Server) {
     });
 
     // ── Error handling ─────────────────────────────────────────────────────
-    transcriptionService.on("error", (err) => {
+    // It has given up, so the reason goes to the operator; see the service.
+    transcriptionService.on("error", (err: Error) => {
       console.error("[Deepgram] Error:", err);
       ws.send(JSON.stringify({ type: "connection_status", status: "disconnected" }));
-      ws.send(JSON.stringify({ type: "error", message: "Transcription Service Error" }));
+      ws.send(JSON.stringify({ type: "error", message: err.message }));
     });
 
     // ── Incoming messages from the client ─────────────────────────────────
@@ -1388,6 +1389,9 @@ export function setupAudioSocket(server: Server) {
             currentPartialText = "";
             resetUtteranceTracking();
             transcriptionService.resetTranscriptContext();
+            // The operator pressed Start. This socket outlives a failure, so
+            // without this a service that had given up would stay that way.
+            transcriptionService.connect();
             console.log("[HFB Trace] Session started", {
               traceId,
               clientToServerControlMs: clientClickAt

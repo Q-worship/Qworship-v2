@@ -19,6 +19,7 @@
     "test:retention": "tsx tests/sermon-retention.test.ts",
     "test:quote": "tsx tests/quote-mode.test.ts",
     "test:embedding": "tsx tests/embedding.test.ts",
+    "test:deepgram": "tsx tests/deepgram-connection.test.ts",
     "test:vendor-alert": "tsx tests/vendor-alert.test.ts",
     "test:thematic": "tsx tests/thematic-tracker.test.ts",
     "test:thematic-engine": "tsx tests/thematic-engine.test.ts",

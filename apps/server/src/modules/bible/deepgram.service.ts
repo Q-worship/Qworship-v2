@@ -39,6 +39,17 @@ const KEEPALIVE_INTERVAL_MS = 8000;
 const RECONNECT_BASE_MS = 500;
 const RECONNECT_MAX_MS = 30000;
 const RECONNECT_MAX_ATTEMPTS = 8;
+/** How long a connection may take to open before it is dropped and tried again. */
+const HANDSHAKE_TIMEOUT_MS = 10000;
+const UNREACHABLE_MESSAGE = "Could not reach the speech service. Check the internet connection, then start again.";
+
+/** For tests: a local server, short waits, and nobody emailed. */
+export interface DeepgramServiceOptions {
+  url?: string;
+  handshakeTimeoutMs?: number;
+  reconnectBaseMs?: number;
+  reportFailure?: typeof reportVendorFailure;
+}
 const RECOGNITION_WINDOW_WORDS = 24;
 const TRANSCRIPT_WINDOW_WORDS = 40;
 
@@ -47,9 +58,15 @@ function takeLastWords(text: string, limit: number): string {
   return words.length > limit ? words.slice(-limit).join(" ") : words.join(" ");
 }
 
+/**
+ * One transcription stream, reconnecting by itself.
+ *
+ * "error" MEANS IT HAS GIVEN UP, and its message is shown to the operator: the
+ * client answers it by stopping the microphone. A fault that is being retried
+ * says "disconnected" and "connecting" instead, and the microphone stays on.
+ */
 export class DeepgramTranscriptionService extends EventEmitter {
   private socket: WebSocket | null = null;
-  private isConnecting = false;
   private apiKey: string;
   private keepAliveTimer: ReturnType<typeof setInterval> | null = null;
   private pendingAudio: Buffer[] = [];
@@ -63,6 +80,8 @@ export class DeepgramTranscriptionService extends EventEmitter {
    * "disconnected".
    */
   private fatalRefusal: { status: number; reason: VendorFailureReason } | null = null;
+  /** Retrying has ended, so audio must not start it again. connect() and stop() clear it. */
+  private gaveUp = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private finalizedTranscriptParts: string[] = [];
   private utteranceParts: string[] = [];
@@ -71,7 +90,7 @@ export class DeepgramTranscriptionService extends EventEmitter {
   private deepgramMessageCount = 0;
   private reconnectAttempts = 0;
 
-  constructor() {
+  constructor(private readonly options: DeepgramServiceOptions = {}) {
     super();
     this.apiKey = process.env.DEEPGRAM_API_KEY || "";
     if (!this.apiKey) {
@@ -79,27 +98,30 @@ export class DeepgramTranscriptionService extends EventEmitter {
     }
   }
 
-  async connect() {
-    this.shouldReconnect = true;
-    if (
-      this.isConnecting ||
-      (this.socket && this.socket.readyState === WebSocket.OPEN)
-    ) {
+  /** Start, or start again after giving up. Does nothing while a connection is open or opening. */
+  connect(): void {
+    if (this.socket) {
       console.log("[Deepgram] Already connected or connecting");
       return;
     }
+    this.clearReconnectTimer();
+    this.reconnectAttempts = 0;
+    this.open();
+  }
 
-    this.isConnecting = true;
+  private open(): void {
+    this.shouldReconnect = true;
+    this.gaveUp = false;
+    this.fatalRefusal = null;
     this.emit("connecting");
     if (!this.apiKey) {
-      this.isConnecting = false;
-      this.emit("error", new Error("DEEPGRAM_API_KEY is not configured"));
+      this.giveUp("Transcription is unavailable: the speech service is not set up.");
       return;
     }
     console.log(`[Deepgram] Connecting with Nova-3 (QC61 upgrade, Stage 4 low-latency params)...`);
 
     // Build the Deepgram WebSocket URL with all low-latency parameters
-    const deepgramUrl = new URL("wss://api.deepgram.com/v1/listen");
+    const deepgramUrl = new URL(this.options.url ?? "wss://api.deepgram.com/v1/listen");
     // QC61: Upgraded to nova-3 — improved accuracy for Bible names, proper nouns, and
     // conversational speech. Nova-3 WER: 6.84% vs nova-2 WER: 9.09% (25% improvement).
     // Latency difference is negligible (~10ms p50) given the 3-tier predictive pipeline.
@@ -225,17 +247,23 @@ export class DeepgramTranscriptionService extends EventEmitter {
     console.log(`[Deepgram] QC62: ${prioritizedKeyterms.length} keyterms loaded (Bible books + navigation)`);
 
     try {
-      this.socket = new WebSocket(deepgramUrl.toString(), {
+      // Handlers use this constant, never `this.socket`: by the time one runs,
+      // that may be a newer connection, and a late "open" sending through a
+      // socket still connecting took the whole server down.
+      const socket = new WebSocket(deepgramUrl.toString(), {
+        // On timeout ws closes the attempt itself, then reports "close".
+        handshakeTimeout: this.options.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS,
         headers: {
           Authorization: `Token ${this.apiKey}`,
         },
       });
+      this.socket = socket;
 
       // ws reports the HTTP status of a refused handshake here and nowhere
       // else; the "error" event that follows carries only a message string.
       // This is the only place the difference between "the network wobbled"
       // and "the account is unpaid" is actually available.
-      this.socket.on("unexpected-response", (_req, res) => {
+      socket.on("unexpected-response", (_req, res) => {
         const status = res.statusCode ?? 0;
         const reason = billingReasonForStatus(status);
         console.error(`[Deepgram] Handshake refused with HTTP ${status}`);
@@ -244,27 +272,27 @@ export class DeepgramTranscriptionService extends EventEmitter {
           // Not awaited: a live socket is mid-failure and must not wait on a
           // mailer. Claimed once per window, so the retries and every other
           // church hitting the same wall do not each send one.
-          void reportVendorFailure({
+          void (this.options.reportFailure ?? reportVendorFailure)({
             vendor: "deepgram",
             reason,
             detail: `HTTP ${status} on the transcription socket`,
           });
         }
+        // Listening for this event makes closing the attempt our job. Left
+        // open, it never reported "close", and the refusal was never read.
+        socket.terminate();
       });
 
-      this.socket.on("open", () => {
-        this.isConnecting = false;
-        this.reconnectAttempts = 0;
-        this.fatalRefusal = null;
+      socket.on("open", () => {
         this.emit("connected");
         console.log("[Deepgram] Connection established (Nova-3, QC61, Stage 4 low-latency mode)");
         // Fix 4: Start KeepAlive pings to prevent 10-second timeout during silence
         this._startKeepAlive();
-        for (const chunk of this.pendingAudio) this.socket?.send(chunk);
+        for (const chunk of this.pendingAudio) socket.send(chunk);
         this.pendingAudio = [];
       });
 
-      this.socket.on("message", (data: WebSocket.Data) => {
+      socket.on("message", (data: WebSocket.Data) => {
         try {
           const response = JSON.parse(data.toString());
           this.deepgramMessageCount += 1;
@@ -284,6 +312,9 @@ export class DeepgramTranscriptionService extends EventEmitter {
           }
 
           if (response.type === "Results") {
+            // Only now is it known to work: a service that accepts connections
+            // and drops them must still run out of attempts.
+            this.reconnectAttempts = 0;
             const transcript = response.channel?.alternatives?.[0]?.transcript;
             const confidence = response.channel?.alternatives?.[0]?.confidence;
             const isFinal: boolean = response.is_final === true;
@@ -384,110 +415,80 @@ export class DeepgramTranscriptionService extends EventEmitter {
 
           // Errors from Deepgram
           if (response.type === "Error") {
+            // Logged only: if it matters Deepgram closes, and that is handled.
             console.error("[Deepgram] API Error:", response);
-            this.emit("error", response);
           }
         } catch (err) {
           console.error("[Deepgram] Failed to parse message:", err);
         }
       });
 
-      this.socket.on("error", (err) => {
-        console.error("[Deepgram] WebSocket error:", err);
-        this.isConnecting = false;
-        this._stopKeepAlive();
-        this.emit("error", err);
+      // Always followed by "close", which decides what happens next.
+      socket.on("error", (err) => {
+        console.error("[Deepgram] WebSocket error:", err.message);
       });
 
-      this.socket.on("close", (code, reason) => {
+      socket.on("close", (code, reason) => {
         console.log(`[Deepgram] Connection closed: ${code} - ${reason}`);
-        this.isConnecting = false;
-        this._stopKeepAlive();
-        this.emit("disconnected");
         this.cleanup();
-        if (this.fatalRefusal) {
-          // Retrying a 402 or a 401 is certain to fail. Stop, and say why in
-          // terms the operator can act on -- "disconnected" taught them
-          // nothing and sent them looking at their own wifi.
-          console.error(
-            `[Deepgram] Not reconnecting: HTTP ${this.fatalRefusal.status} is an account problem, not a network one.`,
-          );
-          this.shouldReconnect = false;
-          this.emit(
-            "error",
-            new Error(
-              this.fatalRefusal.reason === "payment_required"
-                ? "Transcription is unavailable: the speech service account needs payment. An administrator has been notified."
-                : "Transcription is unavailable: the speech service rejected our credentials. An administrator has been notified.",
-            ),
-          );
-          return;
-        }
-        if (this.shouldReconnect) {
-          if (this.reconnectAttempts >= RECONNECT_MAX_ATTEMPTS) {
-            console.error(
-              `[Deepgram] Giving up after ${this.reconnectAttempts} reconnect attempts`
-            );
-            this.shouldReconnect = false;
-            this.emit("error", new Error("Deepgram reconnect attempts exhausted"));
-            return;
-          }
-          const delay = Math.min(
-            RECONNECT_BASE_MS * 2 ** this.reconnectAttempts,
-            RECONNECT_MAX_MS
-          );
-          this.reconnectAttempts += 1;
-          console.log(
-            `[Deepgram] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}/${RECONNECT_MAX_ATTEMPTS})`
-          );
-          this.emit("connecting");
-          this.reconnectTimer = setTimeout(() => {
-            this.reconnectTimer = null;
-            void this.connect();
-          }, delay);
-        }
+        this.emit("disconnected");
+        this.retryOrGiveUp();
       });
-
-      await this.waitForOpen();
     } catch (err) {
-      this.isConnecting = false;
-      this._stopKeepAlive();
-      // stop() during the handshake is expected, not a failure to report.
-      if (!this.shouldReconnect) return;
-      console.error("[Deepgram] Connection failed:", err);
-      this.emit("error", err);
-      // Do NOT re-throw — an unhandled promise rejection from connect() crashes the
-      // entire Node.js process (triggerUncaughtException). The error event above
-      // is sufficient for the caller to handle the failure gracefully.
+      console.error("[Deepgram] Could not start a connection:", err);
+      this.cleanup();
+      this.retryOrGiveUp();
     }
   }
 
-  private waitForOpen(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      if (!this.socket) {
-        reject(new Error("No socket instance"));
-        return;
-      }
+  /** The only place a lost connection is retried, so the backoff cannot be bypassed. */
+  private retryOrGiveUp() {
+    if (!this.shouldReconnect) return;
+    if (this.fatalRefusal) {
+      // Retrying a 402 or a 401 is certain to fail. Stop, and say why in
+      // terms the operator can act on -- "disconnected" taught them
+      // nothing and sent them looking at their own wifi.
+      console.error(
+        `[Deepgram] Not reconnecting: HTTP ${this.fatalRefusal.status} is an account problem, not a network one.`,
+      );
+      this.giveUp(
+        this.fatalRefusal.reason === "payment_required"
+          ? "Transcription is unavailable: the speech service account needs payment. An administrator has been notified."
+          : "Transcription is unavailable: the speech service rejected our credentials. An administrator has been notified.",
+      );
+      return;
+    }
+    if (this.reconnectAttempts >= RECONNECT_MAX_ATTEMPTS) {
+      console.error(`[Deepgram] Giving up after ${this.reconnectAttempts} reconnect attempts`);
+      this.giveUp(UNREACHABLE_MESSAGE);
+      return;
+    }
+    const delay = Math.min(
+      (this.options.reconnectBaseMs ?? RECONNECT_BASE_MS) * 2 ** this.reconnectAttempts,
+      RECONNECT_MAX_MS,
+    );
+    this.reconnectAttempts += 1;
+    console.log(
+      `[Deepgram] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}/${RECONNECT_MAX_ATTEMPTS})`,
+    );
+    this.emit("connecting");
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.open();
+    }, delay);
+  }
 
-      if (this.socket.readyState === WebSocket.OPEN) {
-        resolve();
-        return;
-      }
+  private giveUp(message: string) {
+    this.gaveUp = true;
+    this.shouldReconnect = false;
+    this.emit("error", new Error(message));
+  }
 
-      const timeout = setTimeout(() => {
-        reject(new Error("Connection timeout after 10 seconds"));
-      }, 10000);
-
-      this.socket.once("open", () => {
-        clearTimeout(timeout);
-        resolve();
-      });
-
-      this.socket.once("error", (err) => {
-        clearTimeout(timeout);
-        reject(err);
-      });
-    });
+  private clearReconnectTimer() {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
   }
 
   // Fix 4: KeepAlive helpers — prevent Deepgram 1011 timeout during silence
@@ -528,11 +529,11 @@ export class DeepgramTranscriptionService extends EventEmitter {
       this.pendingAudio.push(Buffer.from(buffer));
       if (this.pendingAudio.length > 25) this.pendingAudio.shift();
     }
-    if (!this.isConnecting && this.socket?.readyState !== WebSocket.OPEN) {
-      console.log("[Deepgram] Socket not ready, attempting reconnect...");
-      this.connect().catch((err) => {
-        console.error("[Deepgram] Reconnect failed:", err);
-      });
+    // Only after a deliberate stop(), when speech resumes. Audio arrives fifty
+    // times a second, so a lost connection is left to its reconnect timer.
+    if (!this.socket && !this.reconnectTimer && !this.gaveUp) {
+      console.log("[Deepgram] Audio arrived while stopped, connecting...");
+      this.connect();
     }
   }
 
@@ -567,10 +568,8 @@ export class DeepgramTranscriptionService extends EventEmitter {
     // A deliberate stop ends this run, so a later resume (the socket's silence
     // gate reconnects through sendAudio) starts its backoff from scratch.
     this.reconnectAttempts = 0;
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
+    this.gaveUp = false;
+    this.clearReconnectTimer();
     this._stopKeepAlive();
     // cleanup() detaches and nulls this.socket, so hold our own reference.
     const socket = this.socket;
@@ -599,7 +598,6 @@ export class DeepgramTranscriptionService extends EventEmitter {
       this.socket.on("error", () => {});
       this.socket = null;
     }
-    this.isConnecting = false;
     this.finalizedTranscriptParts = [];
   }
 }
