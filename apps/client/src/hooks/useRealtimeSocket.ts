@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from "react";
+import { nextRetryDelay, retriesUsed } from "@/lib/voiceReconnect";
 
 /** RMS of a 16-bit PCM frame below which audio counts as silence. Speech sits well above 1000. */
 const SPEECH_RMS_THRESHOLD = 400;
@@ -158,6 +159,18 @@ export const useRealtimeSocket = ({
   const gatedRef = useRef(false);
   const prerollRef = useRef<Int16Array[]>([]);
   const [isConnected, setIsConnected] = useState(false);
+  // A dropped connection is retried a few times without troubling the operator;
+  // see lib/voiceReconnect.ts.
+  const retriesRef = useRef(0);
+  const retryTimerRef = useRef<number | null>(null);
+  const gaveUpRef = useRef(false);
+  /** The next "connecting" is our own retry, so the panel is not told. */
+  const quietRef = useRef(false);
+
+  const clearRetry = () => {
+    if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
+    retryTimerRef.current = null;
+  };
 
   // Store callbacks in refs to avoid causing re-renders/re-creation of connect()
   const callbacks = useRef<RealtimeSocketProps>({
@@ -201,7 +214,7 @@ export const useRealtimeSocket = ({
     };
   });
 
-  const connect = useCallback(() => {
+  const open = useCallback(() => {
     if (
       socketRef.current &&
       (socketRef.current.readyState === WebSocket.OPEN ||
@@ -226,6 +239,7 @@ export const useRealtimeSocket = ({
     // The server tells the client its hours are used up and then closes with 4402. The notice
     // and the close both reach the caller, but it must hear it once.
     let allowanceStopHeard = false;
+    let openedAt = 0;
 
     ws.onopen = () => {
       if (socketRef.current !== ws) return; // released by disconnect() while connecting
@@ -233,6 +247,7 @@ export const useRealtimeSocket = ({
         wsUrl,
         queuedChunks: pendingAudioRef.current.length,
       });
+      openedAt = Date.now();
       setIsConnected(true);
       callbacks.current.onSocketOpen?.();
       for (const message of pendingControlRef.current) ws.send(message);
@@ -280,6 +295,10 @@ export const useRealtimeSocket = ({
             break;
           case "connection_status":
             console.info("[HFB Socket] Deepgram status", data.status);
+            if (quietRef.current) {
+              quietRef.current = false;
+              if (data.status === "connecting") break;
+            }
             cb.onConnectionStatus?.(data.status);
             break;
           case "audio_status":
@@ -350,6 +369,23 @@ export const useRealtimeSocket = ({
       // A socket released by disconnect() closes up to 500ms later; by then a
       // newer socket may be current and must not be cleared.
       if (socketRef.current !== ws) return;
+      socketRef.current = null;
+      const used = retriesUsed(retriesRef.current, openedAt ? Date.now() - openedAt : 0);
+      const delay = nextRetryDelay(event.code, used);
+      if (delay !== null) {
+        retriesRef.current = used + 1;
+        quietRef.current = true;
+        console.info(`[HFB Socket] Connection dropped — quiet retry ${used + 1} in ${delay}ms`);
+        clearRetry();
+        retryTimerRef.current = window.setTimeout(() => {
+          retryTimerRef.current = null;
+          open();
+        }, delay);
+        setIsConnected(false);
+        return;
+      }
+      quietRef.current = false;
+      gaveUpRef.current = true;
       // The server refuses a stream it cannot bill or cannot trust, and ends one
       // that has run past the session ceiling. Each needs its own message.
       if (event.code === 4401) {
@@ -365,23 +401,42 @@ export const useRealtimeSocket = ({
           level: "stopped",
           message: "This month's hands-free Bible hours are used up. Buy more hours to start again.",
         });
+      } else if (event.code < 4000) {
+        callbacks.current.onError?.("Lost the connection to the voice service. Press Start to try again.");
       }
       setIsConnected(false);
-      socketRef.current = null;
     };
 
     ws.onerror = (err) => {
       // Closing a released socket that was still connecting fires "error" in
       // the browser. That's expected teardown, not a failure to report.
       if (socketRef.current !== ws) return;
+      // "close" always follows, and decides whether to retry or say so.
       console.error("[RealtimeSocket] WebSocket Error:", err);
-      callbacks.current.onError?.("Unable to connect to voice service");
     };
 
     socketRef.current = ws;
   }, []);
 
+  /**
+   * Connect, unless a quiet retry is already under way or the tries are spent.
+   * `fresh` is the operator pressing Start, which always tries again.
+   */
+  const connect = useCallback(({ fresh = false } = {}) => {
+    if (fresh) gaveUpRef.current = false;
+    if (gaveUpRef.current || retryTimerRef.current !== null) return;
+    if (!socketRef.current) {
+      retriesRef.current = 0;
+      quietRef.current = false;
+    }
+    open();
+  }, [open]);
+
   const disconnect = useCallback(() => {
+    clearRetry();
+    retriesRef.current = 0;
+    gaveUpRef.current = false;
+    quietRef.current = false;
     const socketToClose = socketRef.current;
     // Release it now so an immediate connect() (remount, page change) opens a
     // fresh socket instead of seeing this one as open and doing nothing.
@@ -448,7 +503,7 @@ export const useRealtimeSocket = ({
           bufferedAmount: socketRef.current.bufferedAmount,
         });
       }
-    } else if (socketRef.current?.readyState === WebSocket.CONNECTING) {
+    } else if (socketRef.current?.readyState === WebSocket.CONNECTING || retryTimerRef.current !== null) {
       // Preserve at most one second of 20ms chunks so the first spoken words
       // are not lost while the warm connection finishes opening.
       pendingAudioRef.current.push(pcmBuffer.slice());

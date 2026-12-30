@@ -1721,7 +1721,7 @@ export const useHandsfreeBible = ({
       setMicrophoneStatus("Listening");
       setDetectedCommands("Listening for a Bible reference…");
       setHfbConnectionStatus(voiceReadyRef.current ? "ready" : "connecting");
-      if (!isConnected) connect();
+      if (!isConnected) connect({ fresh: true });
       beginSessionTrace(Date.now());
 
       try {
