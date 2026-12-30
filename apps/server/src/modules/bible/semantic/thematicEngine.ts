@@ -138,6 +138,18 @@ const SEARCH_LIMIT = 10;
 const JUDGE_CANDIDATES = 30;
 const JUDGE_SPEECH_WORDS = 150;
 
+/**
+ * How sure the AI must be to speak before the tracker is satisfied.
+ *
+ * The tracker waits for several verses of ONE CHAPTER to agree, which a subject
+ * told all over the Bible never gives it. On 2026-12-30 an operator spoke 63
+ * words on the crucifixion and saw nothing, with 1 Corinthians 2:2 ranked first
+ * from word 26. Asked at that point, the AI named the theme and three verses.
+ */
+export const THEMATIC_EARLY_CONFIDENCE = 85;
+/** While verses are showing, ask early only every other window: they stay up 15s anyway. */
+const EARLY_WINDOWS_APART = 2;
+
 /** A suggestion as the panel shows it. */
 export interface JudgedSuggestion extends ThematicSuggestion {
   /** 0-100 from the AI judge; null when it did not answer. Never the similarity score. */
@@ -154,6 +166,11 @@ export interface ThematicEngineOptions extends TrackerOptions {
    * lets the corpus replays run over real churches' sermons.
    */
   judge?: ThematicJudge;
+  /**
+   * Ask the judge before the tracker is satisfied, and show only verses it
+   * scores at least this highly. Off unless set; the live socket sets it.
+   */
+  earlyConfidence?: number;
   /** Injectable so a replay can score 587 sermons without a live search. */
   search?: (query: string, limit: number) => Promise<RankedCandidate[]>;
 }
@@ -178,6 +195,7 @@ export class ThematicEngine {
   private readonly maxWindowScore: number;
   private readonly search: (query: string, limit: number) => Promise<RankedCandidate[]>;
   private readonly judge?: ThematicJudge;
+  private readonly earlyConfidence?: number;
   private words: string[] = [];
   /** A longer tail of the same speech, for the judge only. */
   private speech: string[] = [];
@@ -197,16 +215,23 @@ export class ThematicEngine {
   private judgedKey = "";
   private judgementCount = 0;
   private evaluationCount = 0;
+  /** Numbers each window. Never reset, so an answer from before a reset is recognisable. */
+  private lastWindow = 0;
+  /** The newest window whose answer is on screen; anything older is too late. */
+  private settledWindow = 0;
+  /** The last window the judge was asked about early. */
+  private earlyWindow = 0;
   private skippedCount = 0;
   private lastWindowSkipped = false;
 
-  constructor({ windowWords, strideWords, maxWindowScore, search, judge, ...trackerOptions }: ThematicEngineOptions = {}) {
+  constructor({ windowWords, strideWords, maxWindowScore, search, judge, earlyConfidence, ...trackerOptions }: ThematicEngineOptions = {}) {
     this.tracker = new ThematicTracker(trackerOptions);
     this.windowWords = windowWords ?? THEMATIC_WINDOW_WORDS;
     this.strideWords = Math.max(1, strideWords ?? THEMATIC_STRIDE_WORDS);
     this.maxWindowScore = maxWindowScore ?? THEMATIC_MAX_WINDOW_SCORE;
     this.search = search ?? defaultSearch;
     this.judge = judge;
+    this.earlyConfidence = earlyConfidence;
   }
 
   /** A new sermon, or the operator cleared the panel. */
@@ -220,6 +245,7 @@ export class ThematicEngine {
     this.judgedKey = "";
     this.judgementCount = 0;
     this.evaluationCount = 0;
+    this.settledWindow = this.lastWindow + 1;
     this.skippedCount = 0;
     this.lastWindowSkipped = false;
   }
@@ -244,14 +270,21 @@ export class ThematicEngine {
     // Not enough NEW speech to be a different question. See
     // THEMATIC_STRIDE_WORDS -- scoring here anyway is what made the streak
     // gate meaningless.
-    if (this.sinceEval < this.strideWords) return this.current;
+    // The first window has no predecessor to differ from, so when the judge may
+    // speak early it need not wait for a full stride.
+    const first = this.evaluationCount === 0 && this.earlyConfidence !== undefined;
+    if (!first && this.sinceEval < this.strideWords) return this.current;
 
     this.sinceEval = 0;
     this.evaluationCount += 1;
+    const window = ++this.lastWindow;
     const ranked = await this.search(
       this.words.join(" "),
       this.judge ? JUDGE_CANDIDATES : SEARCH_LIMIT,
     );
+
+    // Overtaken while searching, by a newer window or a reset.
+    if (window < this.settledWindow) return this.current;
 
     // Too close: the speaker is reciting rather than teaching. The window is
     // SKIPPED, not observed -- the tracker never sees it, so no streak
@@ -268,18 +301,23 @@ export class ThematicEngine {
     // The tracker sees the same shortlist with or without a judge, so its
     // measured behaviour does not change when one is attached.
     const gated = this.tracker.observe(ranked.slice(0, SEARCH_LIMIT), now);
-    return this.settle(gated, ranked);
+    return this.settle(gated, ranked, window);
   }
 
   /** Decide what the panel shows, given what the tracker let through. */
   private async settle(
     gated: ThematicSuggestion[],
     ranked: RankedCandidate[],
+    window: number,
   ): Promise<JudgedSuggestion[]> {
     const key = gated.map(refOf).join("|");
     const unscored = () => gated.map((s) => ({ ...s, confidence: null }));
 
+    if (gated.length === 0 && this.judge && this.earlyConfidence !== undefined) {
+      return this.settleEarly(ranked, this.judge, this.earlyConfidence, window);
+    }
     if (gated.length === 0 || !this.judge) {
+      this.settledWindow = window;
       this.judgedKey = "";
       this.currentTheme = "";
       this.current = unscored();
@@ -287,16 +325,26 @@ export class ThematicEngine {
     }
     // Same set as last time: the answer stands, and asking again would pay for
     // confidences that wobble a point or two on screen.
-    if (key === this.judgedKey) return this.current;
+    if (key === this.judgedKey) {
+      this.settledWindow = window;
+      return this.current;
+    }
 
-    const evaluation = this.evaluationCount;
     const inRanked = new Set(ranked.map(refOf));
     const pool = [...ranked, ...gated.filter((s) => !inRanked.has(refOf(s)))];
     this.judgementCount += 1;
     const verdict = await this.judge(this.speech.join(" "), pool);
-    // A newer window was scored while this waited; its answer is the current one.
-    if (evaluation !== this.evaluationCount) return this.current;
+    // Too late only if a newer window has ANSWERED. One that was merely scored
+    // may turn out to be prayer and answer nothing, and dropping this for it
+    // would lose a good suggestion with nothing in its place.
+    if (window < this.settledWindow) return this.current;
+    this.settledWindow = window;
 
+    // With early judging the AI is asked often enough to be rate limited, and a
+    // refusal is no reason to swap judged verses for unjudged ones.
+    if (!verdict && this.earlyConfidence !== undefined && this.current.length > 0) {
+      return this.current;
+    }
     if (!verdict) {
       // Left unjudged, so the next window asks again.
       this.judgedKey = "";
@@ -316,6 +364,30 @@ export class ThematicEngine {
       windowsHeld,
       confidence,
     }));
+    return this.current;
+  }
+
+  /** The tracker is not sure yet: let the judge speak, but only when it is. */
+  private async settleEarly(
+    ranked: RankedCandidate[],
+    judge: ThematicJudge,
+    atLeast: number,
+    window: number,
+  ): Promise<JudgedSuggestion[]> {
+    if (this.current.length > 0 && window - this.earlyWindow < EARLY_WINDOWS_APART) {
+      return this.current;
+    }
+    this.earlyWindow = window;
+    this.judgementCount += 1;
+    const verdict = await judge(this.speech.join(" "), ranked);
+    // No answer says nothing about the verses already on screen, so they stay.
+    if (!verdict || window < this.settledWindow) return this.current;
+    this.settledWindow = window;
+    this.judgedKey = "";
+    this.currentTheme = verdict.theme;
+    this.current = verdict.verses
+      .filter((v) => v.confidence >= atLeast)
+      .map(({ candidate, confidence }) => ({ ...candidate, heldMs: 0, windowsHeld: 1, confidence }));
     return this.current;
   }
 

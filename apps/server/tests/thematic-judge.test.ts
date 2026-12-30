@@ -24,22 +24,26 @@ const list = [
   ...Array.from({ length: 7 }, (_, i) => verse('Numbers', i + 1, 1, `census line number ${i} here`, 0.4)),
   verse('Colossians', 3, 13, 'forbearing one another and forgiving', 0.3),
 ];
+/** The nth verse on the list, as the model would name it. */
+const ref = (n: number) => refs([list[n - 1]]);
 const reply = (verses: unknown, theme: unknown = 'Forgiving others') => JSON.stringify({ theme, verses });
 
 console.log('\nWhat a reply may do');
 {
-  const v = parseVerdict(reply([{ number: 2, confidence: 71 }, { number: 11, confidence: 93 }, { number: 1, confidence: 88 }]), list)!;
+  const v = parseVerdict(reply([{ reference: ref(2), confidence: 71 }, { reference: ref(11), confidence: 93 }, { reference: ref(1), confidence: 88 }]), list)!;
   check('verses come back highest confidence first', v.verses.map((x) => x.confidence).join() === '93,88,71');
-  check('and the reference is ours, looked up by number', v.verses[0].candidate === list[10]);
+  check('and the reference is ours, looked up on the list', v.verses[0].candidate === list[10]);
   check('the theme is carried', v.theme === 'Forgiving others');
 
-  const invented = parseVerdict(reply([{ number: 99, confidence: 95 }, { number: 0, confidence: 95 }, { number: 1.5, confidence: 95 }, { reference: 'John 3:16', confidence: 99 }]), list)!;
+  const invented = parseVerdict(reply([{ number: 1, confidence: 95 }, { reference: 'Matthew 6', confidence: 95 }, { reference: 'John 3:16', confidence: 99 }]), list)!;
   check('a verse that was not retrieved cannot come back', invented.verses.length === 0);
-  check('the same verse twice is one row', parseVerdict(reply([{ number: 1, confidence: 90 }, { number: 1, confidence: 80 }]), list)!.verses.length === 1);
-  check('never more than three', parseVerdict(reply([1, 2, 3, 4, 5].map((number) => ({ number, confidence: 80 }))), list)!.verses.length === 3);
-  check('a weak verse is not shown', parseVerdict(reply([{ number: 1, confidence: MIN_CONFIDENCE - 1 }]), list)!.verses.length === 0);
-  check('confidence never exceeds 100', parseVerdict(reply([{ number: 1, confidence: 140 }]), list)!.verses[0].confidence === 100);
-  check('a non-numeric confidence is dropped', parseVerdict(reply([{ number: 1, confidence: 'high' }, null]), list)!.verses.length === 0);
+  const psalm = [verse('Psalms', 56, 3, 'what time i am afraid')];
+  check('"Psalm" finds "Psalms"', parseVerdict(reply([{ reference: 'psalm  56:3', confidence: 90 }]), psalm)!.verses[0]?.candidate === psalm[0]);
+  check('the same verse twice is one row', parseVerdict(reply([{ reference: ref(1), confidence: 90 }, { reference: ref(1), confidence: 80 }]), list)!.verses.length === 1);
+  check('never more than three', parseVerdict(reply([1, 2, 3, 4, 5].map((n) => ({ reference: ref(n), confidence: 80 }))), list)!.verses.length === 3);
+  check('a weak verse is not shown', parseVerdict(reply([{ reference: ref(1), confidence: MIN_CONFIDENCE - 1 }]), list)!.verses.length === 0);
+  check('confidence never exceeds 100', parseVerdict(reply([{ reference: ref(1), confidence: 140 }]), list)!.verses[0].confidence === 100);
+  check('a non-numeric confidence is dropped', parseVerdict(reply([{ reference: ref(1), confidence: 'high' }, null]), list)!.verses.length === 0);
   check('choosing nothing is an answer, not a failure', parseVerdict(reply([]), list) !== null);
   check('a reply that is not JSON is no answer', parseVerdict('Sure! Here you go', list) === null);
   check('nor is JSON of the wrong shape', parseVerdict('{"theme":"x"}', list) === null && parseVerdict('null', list) === null);
@@ -104,6 +108,52 @@ const engineWith = (judge?: ThematicJudge, search = async () => list) => new The
   release();
   const late = await first;
   check('a late judgement cannot overwrite a newer one', refs(late) === 'Psalms 55:4' && engine.theme === 'Psalms', refs(late));
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const gate = () => { let open!: () => void; const wait = new Promise<void>((r) => { open = r; }); return { open, wait }; };
+{
+  // Prayer begins while the judge is still thinking about the teaching.
+  const { open, wait } = gate();
+  let searches = 0;
+  const engine = engineWith(async () => { await wait; return { theme: 'Forgiving others', verses: [{ candidate: list[0], confidence: 90 }] }; },
+    async () => (searches++ === 0 ? list : [verse('1 Thessalonians', 1, 2, 'we give thanks', 0.75)]));
+  const first = engine.observeUtterance(speech(24), 0);
+  await tick();
+  await engine.observeUtterance(speech(THEMATIC_STRIDE_WORDS), 8000);
+  open();
+  check('a skipped window does not cost the answer before it', refs(await first) === 'Matthew 6:14');
+}
+{
+  const { open, wait } = gate();
+  const engine = engineWith(async () => { await wait; return { theme: 'Old', verses: [{ candidate: list[0], confidence: 90 }] }; });
+  const first = engine.observeUtterance(speech(24), 0);
+  await tick();
+  engine.reset();
+  open();
+  check('an answer from before a reset is dropped', (await first).length === 0 && engine.theme === '');
+}
+
+console.log('\nJudging early');
+{
+  const lone = [list[5]];
+  const answers = [
+    { theme: 'Census', verses: [{ candidate: list[5], confidence: 90 }, { candidate: list[6], confidence: 84 }] },
+    null,
+    { theme: 'Census', verses: [{ candidate: list[5], confidence: 84 }] },
+  ];
+  let n = 0;
+  // A gate the tracker cannot reach, so every window takes the early path.
+  const engine = new ThematicEngine({ judge: async () => answers[n++], search: async () => lone, earlyConfidence: 85, minWindowsHeld: 99 });
+  const next = () => engine.observeUtterance(speech(THEMATIC_STRIDE_WORDS), 8000);
+  const out = await engine.observeUtterance(speech(16), 0);
+  check('a sure answer shows on the opening sentence', out.length === 1 && out[0].confidence === 90);
+  check('while it shows, the next window is not paid for', (await next()).length === 1 && n === 1);
+  const kept = await next();
+  check('no answer leaves what is on screen', n === 2 && kept.length === 1 && engine.theme === 'Census');
+  await next();
+  const unsure = await next();
+  check('an unsure answer shows nothing', unsure.length === 0);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -25,6 +25,7 @@
     "test:thematic-engine": "tsx tests/thematic-engine.test.ts",
     "test:thematic-judge": "tsx tests/thematic-judge.test.ts",
     "test:voice-reconnect": "tsx tests/voice-reconnect.test.ts",
+    "test:contextual-dwell": "tsx tests/contextual-dwell.test.ts",
     "seed:demo": "tsx tests/seed-demo-network.ts",
     "import:bible-export": "tsx src/scripts/import-wide-bible-export.ts",
     "audit:bible": "tsx src/scripts/audit-bible-database.ts",

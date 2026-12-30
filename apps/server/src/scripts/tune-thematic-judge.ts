@@ -14,6 +14,14 @@ import { SCRIPTS } from "./thematic-scripts.js";
  */
 
 const UTTERANCE_WORDS = 12;
+/** `--early 85` tries judging before the tracker is satisfied. */
+const flag = (name: string) => {
+  const at = process.argv.indexOf(name);
+  return at < 0 ? undefined : process.argv[at + 1];
+};
+const EARLY = flag("--early") === undefined ? undefined : Number(flag("--early"));
+/** `--only a,b` replays just those scripts, since the vendor's limit sets the pace. */
+const ONLY = flag("--only")?.split(",");
 
 /** One script start to finish, returned as text so parallel runs do not interleave. */
 async function replay(script: (typeof SCRIPTS)[number]): Promise<string> {
@@ -21,6 +29,7 @@ async function replay(script: (typeof SCRIPTS)[number]): Promise<string> {
   const latencies: number[] = [];
   let unanswered = 0;
   const engine = new ThematicEngine({
+    earlyConfidence: EARLY,
     judge: async (speech, candidates) => {
       let started = Date.now();
       let verdict = await judgeWithAI(speech, candidates);
@@ -61,7 +70,7 @@ async function replay(script: (typeof SCRIPTS)[number]): Promise<string> {
 
 async function run() {
   // Each script waits on its own AI calls, so all four cost about as long as one.
-  const reports = await Promise.all(SCRIPTS.map(replay));
+  const reports = await Promise.all(SCRIPTS.filter((s) => !ONLY || ONLY.includes(s.name)).map(replay));
   console.log(reports.join("\n"));
   console.log("\n  * = on the script's list of verses a pastor would accept.\n");
 }

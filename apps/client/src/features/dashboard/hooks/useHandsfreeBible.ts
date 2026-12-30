@@ -1143,7 +1143,6 @@ export const useHandsfreeBible = ({
     },
     onVerseSuggestion: quoteMode.onServerSuggestion, // QUOTE MODE (trial)
     onThematicSuggestions: contextualMode.onServerSuggestions, // CONTEXTUAL MODE
-    onThematicProgress: contextualMode.onServerProgress, // CONTEXTUAL MODE
     onBibleMatch: (data: any) => {
       resetInactivityTimer();
       handleBibleMatch(data);

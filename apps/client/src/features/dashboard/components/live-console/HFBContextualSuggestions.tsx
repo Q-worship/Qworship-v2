@@ -1,4 +1,4 @@
-import { Check, X, Sparkles, Ear, Church } from "lucide-react";
+import { Check, X, Sparkles } from "lucide-react";
 import { withoutQuoted } from "../../lib/hfbContextualDedup";
 import { useHFBStore, type HFBContextualVerse } from "../../hooks/useHFBStore";
 
@@ -31,18 +31,10 @@ import { useHFBStore, type HFBContextualVerse } from "../../hooks/useHFBStore";
  * NOTHING HERE PROJECTS. Project hands off to the same path a confirmed quote
  * takes.
  *
- * THE WAITING STATES EXIST BECAUSE SILENCE LOOKED LIKE A FAULT. The engine
- * needs agreement across windows before it may speak, so there is a stretch
- * where it is working and the panel had nothing to say about that — identical
- * to the panel of an engine that is switched off. It now distinguishes three
- * silences: it has nothing, it is getting somewhere, and it is deliberately
- * not listening because the speaker is reciting rather than teaching.
- *
- * WHILE WAITING IT DOES NOT NAME A SUBJECT. The AI is asked only once the
- * engine has something to say, so before that there is no theme to report --
- * just the passage leading before the gate, which is exactly what the gate
- * exists to suppress. How CLOSE the engine is can be said honestly; what it is
- * close to cannot.
+ * NOTHING IS SHOWN WHILE THERE ARE NO VERSES. Lines saying it was listening,
+ * following a subject or hearing prayer were tried and removed on 2026-12-30:
+ * they reported the engine's workings, which no operator can act on. The
+ * Context switch already says it is on.
  */
 
 interface Props {
@@ -50,73 +42,20 @@ interface Props {
   onDismiss: () => void;
 }
 
-const held = (ms: number) => {
-  const seconds = Math.round(ms / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
-};
-
 export function HFBContextualSuggestions({ onProject, onDismiss }: Props) {
   const suggested = useHFBStore((s) => s.hfbContextualVerses);
   const quoted = useHFBStore((s) => s.hfbSuggestedVerse);
   const verses = withoutQuoted(suggested, quoted);
   const theme = useHFBStore((s) => s.hfbContextualTheme);
-  const progress = useHFBStore((s) => s.hfbContextualProgress);
 
-  // Silence is the normal answer for this engine, so it says WHICH silence
-  // rather than leaving a blank space that reads as something being broken.
-  if (verses.length === 0) {
-    // The quote pill is already answering, and it explains the quiet better
-    // than "this sounds like prayer" would while somebody reads scripture.
-    if (quoted && (suggested.length > 0 || progress.reciting)) return null;
-    if (progress.reciting) {
-      return (
-        <p className="flex items-center gap-1.5 text-[10px] text-gray-600 italic px-1">
-          <Church className="w-3 h-3 shrink-0 text-gray-600" />
-          Not listening — this sounds like prayer or praise
-        </p>
-      );
-    }
-    if (progress.forming > 0 && progress.needed > 0) {
-      return (
-        <div className="px-1">
-          <p className="flex items-center gap-1.5 text-[10px] text-[#A78BFA]/80 italic">
-            <Ear className="w-3 h-3 shrink-0 animate-pulse" />
-            Following the subject… finding related scripture
-          </p>
-          {/* How close, never to what. Segments rather than a percentage: the
-              evidence is a small count, and a percentage would imply a
-              precision it does not have. */}
-          <div className="mt-1 flex items-center gap-0.5" aria-hidden>
-            {Array.from({ length: progress.needed }).map((_, i) => (
-              <span
-                key={i}
-                className={`h-0.5 flex-1 rounded-full transition-colors ${
-                  i < progress.forming ? "bg-[#A78BFA]/70" : "bg-gray-800"
-                }`}
-              />
-            ))}
-          </div>
-        </div>
-      );
-    }
-    return (
-      <p className="text-[10px] text-gray-700 italic px-1">
-        Listening for themes… nothing related yet
-      </p>
-    );
-  }
-
-  // The longest-held candidate dates the group: it has been on the preacher's
-  // subject longest.
-  const longest = Math.max(...verses.map((v) => v.heldMs));
+  if (verses.length === 0) return null;
 
   return (
     <div
       data-context-suggestions
       className="px-2.5 py-2 rounded-lg border border-dashed border-[#A78BFA]/50 bg-[#A78BFA]/10"
     >
-      <div className="flex items-center justify-between mb-1.5">
+      <div className="flex items-center mb-1.5">
         <div className="flex items-center gap-1.5 min-w-0">
           <Sparkles className="w-3 h-3 text-[#A78BFA] shrink-0" />
           <span className="text-[8px] font-bold uppercase tracking-wider text-[#A78BFA]/80 shrink-0">
@@ -126,12 +65,6 @@ export function HFBContextualSuggestions({ onProject, onDismiss }: Props) {
             {theme ? <>to <strong className="text-violet-100">{theme}</strong></> : "to what is being discussed"}
           </span>
         </div>
-        <span
-          className="text-[9px] font-semibold tabular-nums text-[#A78BFA]/70 shrink-0"
-          title="How long the engine has stayed on this subject"
-        >
-          held {held(longest)}
-        </span>
       </div>
 
       <ul className="space-y-1">

@@ -1095,6 +1095,9 @@ the panel held verses about the previous subject for up to twenty seconds into
 the next one. The floor exists to stop a good suggestion vanishing before it
 can be read, not to keep a stale one after it stopped being true.
 
+**Reversed on 2026-12-30.** Clears now wait 30s and replacements 15s, because
+operators need time to pick a verse before it goes. See `hfbContextualDwell.ts`.
+
 **The memory did not cost volume, and the reason corrects a prediction.** It was
 expected to raise it — a verse returning in one window instead of three — and
 it did the opposite:
@@ -1128,6 +1131,9 @@ say) is a product decision and was explicitly not taken. *Settled in this
 discussion* argues for three on the live panel and that reasoning still holds.
 
 ## Saying which silence it is (2026-12-27)
+
+**Removed on 2026-12-30.** The panel now shows nothing until it has verses, and
+`thematic_progress` is gone. The rest of this section is history.
 
 The panel looked identical whether the engine was working on something or
 switched off, and with agreement needed before it may speak there is a stretch

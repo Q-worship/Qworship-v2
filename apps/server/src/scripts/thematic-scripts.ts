@@ -90,4 +90,16 @@ export const SCRIPTS: Array<{ name: string; want: string[]; text: string }> = [
       not carrying it by yourself, and that worrying about tomorrow has never once added a single
       hour to anybody's life. Not one. It only takes hours away from today.`,
   },
+  {
+    name: "announcements",
+    // No theme at all, so anything shown is wrong.
+    want: [],
+    text: `Good morning everybody, welcome, it is so good to see you. A few quick notices before we
+      carry on. The men's breakfast is on Saturday at eight o'clock in the main hall, and if you are
+      coming please put your name on the sheet at the back so that we know how many eggs to buy.
+      The youth are away next weekend, so there is no Friday meeting. If you drive a silver Toyota,
+      you are blocking the side gate, and somebody needs to get out. We are still looking for two
+      more people to help with parking in January. And please remember to collect your children from
+      the classrooms straight after the service, because the teachers would like to have lunch too.`,
+  },
 ];

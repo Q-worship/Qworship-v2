@@ -87,16 +87,6 @@ export interface HFBContextualVerse {
   confidence: number | null;
 }
 
-/** CONTEXTUAL MODE: activity, deliberately carrying no reference. */
-export interface HFBContextualProgress {
-  /** Evidence held by the best verse that has not yet earned the screen. */
-  forming: number;
-  /** What `forming` counts towards. */
-  needed: number;
-  /** The last window was skipped: the speaker is reciting, not teaching. */
-  reciting: boolean;
-}
-
 export interface HFBSuggestedVerse {
   book: string;
   chapter: number;
@@ -321,14 +311,6 @@ interface HFBStore {
   /** What the AI says those verses are about; "" when it did not say. */
   hfbContextualTheme: string;
   setHfbContextualVerses: (verses: HFBContextualVerse[], theme?: string) => void;
-  /**
-   * Whether the engine is getting anywhere, with no claim about what.
-   *
-   * Exists because an empty panel could not be told apart from a dead one, and
-   * the engine needs two windows of agreement before it may speak at all.
-   */
-  hfbContextualProgress: HFBContextualProgress;
-  setHfbContextualProgress: (progress: HFBContextualProgress) => void;
   
   // Connection state
   hfbConnectionStatus: "idle" | "connecting" | "ready" | "reconnecting" | "disconnected";
@@ -394,7 +376,6 @@ export const useHFBStore = create<HFBStore>((set, get) => ({
     hfbSuggestedVerse: null,
     hfbContextualVerses: [],
     hfbContextualTheme: "",
-    hfbContextualProgress: { forming: 0, needed: 0, reciting: false },
   }),
   // Off until asked for: it sends the sermon's words to an AI provider.
   hfbContextEnabled: false,
@@ -402,14 +383,11 @@ export const useHFBStore = create<HFBStore>((set, get) => ({
     hfbContextEnabled: enabled,
     hfbContextualVerses: [],
     hfbContextualTheme: "",
-    hfbContextualProgress: { forming: 0, needed: 0, reciting: false },
   }),
   hfbContextualVerses: [],
   hfbContextualTheme: "",
   setHfbContextualVerses: (verses, theme = "") =>
     set({ hfbContextualVerses: verses, hfbContextualTheme: theme }),
-  hfbContextualProgress: { forming: 0, needed: 0, reciting: false },
-  setHfbContextualProgress: (progress) => set({ hfbContextualProgress: progress }),
   hfbSuggestedVerse: null,
   setHfbSuggestedVerse: (suggestion) => set((state) => ({
     hfbSuggestedVerse: typeof suggestion === 'function' ? suggestion(state.hfbSuggestedVerse) : suggestion,
@@ -595,7 +573,6 @@ export const useHFBStore = create<HFBStore>((set, get) => ({
     hfbSuggestedVerse: null,
     hfbContextualVerses: [],
     hfbContextualTheme: "",
-    hfbContextualProgress: { forming: 0, needed: 0, reciting: false },
     hfbLastLatencyMs: null,
     hfbLastLatencySource: null,
   })

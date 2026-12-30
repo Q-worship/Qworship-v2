@@ -379,13 +379,20 @@ row projects the QUOTE.
 ### The AI judge: the tracker decides WHEN, the model decides WHICH
 
 Added 2026-12-29 (`thematicJudge.ts`). It names the theme and scores up to three
-verses against it, and the panel shows both. It picks by number from retrieved
+verses against it, and the panel shows both. It picks by reference from retrieved
 candidates, so it cannot invent a reference; when it does not answer, the
 engine's own verses show with no confidence rather than a made-up one. It is
 opt-in on `ThematicEngine` and only the live socket passes it — keep it that
 way, or the corpus replays start sending churches' sermons to a vendor.
 Measured on four invented scripts only (`pnpm tune:thematic-judge`), never on a
 real sermon. Groq's free tier carries one church at a time.
+
+**The judge may also speak BEFORE the tracker is satisfied**, since 2026-12-30
+(`THEMATIC_EARLY_CONFIDENCE`, 85). The tracker needs several verses of one
+chapter, so a subject told all over the Bible, such as the crucifixion, got
+nothing however long it was preached. It costs more AI calls: past one church at
+a time, and in stretches with no clear theme even for one, Groq's free tier
+refuses some of them.
 
 ### Do not re-run these — they were tried and measured
 
@@ -410,22 +417,18 @@ real sermon. Groq's free tier carries one church at a time.
   words is a panel refreshing about every 60 seconds. Whether that is useful or
   wallpaper cannot be measured, only watched, and that judgement is what this
   is actually waiting on.
-- **The 8s minimum dwell (20s until 2026-12-29) is untested.** There is no client test runner in this
-  repo, so `MIN_DWELL_MS` in `useHFBContextualMode.ts` is verified by reading.
-  It is a floor, not an expiry — quote mode's `PILL_TTL_MS` expires because a
+- **The panel holds still while the operator chooses.** New verses wait 15s to
+  replace what is shown and a clear waits 30s; a pointer on the panel holds
+  either, up to 60s. The rules are pure, in `lib/hfbContextualDwell.ts`, and
+  `pnpm test:contextual-dwell` covers them from the server package. It is a floor, not an expiry — quote mode's `PILL_TTL_MS` expires because a
   quotation is a moment, while a theme is a stretch and the engine already
-  knows when the preacher leaves it. **A CLEAR is exempt from the floor**: an
-  empty set means the subject has moved, and holding that back showed verses
-  about the previous subject for up to twenty seconds into the next one.
-- **The panel distinguishes three silences**, because an empty panel read as a
-  dead one while the engine needs agreement before it may speak: it has nothing,
-  it is getting somewhere (`forming` evidence, shown as segments towards the
-  gate), or it is deliberately not listening because the speaker is reciting.
-  Sent as its own `thematic_progress` message — it must NOT ride on
-  `thematic_suggestions`, which drives the dwell. **It never names the
-  subject**: there is no theme in this engine to name, and the passage leading
-  before the gate is exactly what the gate suppresses, so "finding scriptures
-  about Numbers 2" would be worse than silence.
+  knows when the preacher leaves it. **A clear waits too, since
+  2026-12-30**: it was exempt, and took verses away mid-choice. The cost,
+  accepted on purpose, is verses outstaying their subject by up to 30s.
+- **The panel shows nothing until it has verses**, by request on 2026-12-30.
+  The "following the subject", "this sounds like prayer" and "listening" lines,
+  the evidence meter and the `thematic_progress` message are gone. Do not bring
+  them back. `ThematicEngine.progress` remains for diagnostics.
 - **A sustained theme ROTATES, it does not accumulate.** `maxSuggestions` is 3
   and evidence is capped at `minEvidence`, so every qualifying verse sits at
   the same evidence and ordering falls to score: a fourth verse must OUTSCORE
@@ -804,8 +807,8 @@ card-up-front trials are wanted.
 - `pnpm test:thematic` and `test:thematic-engine` cover the contextual engine's
   windowing, stride, ceiling and agreement gate — 61 cases, pure, no database
   or model. What they do NOT cover is the client: there is no test runner in
-  `apps/client` at all, so the panel, the socket plumbing and the 8s dwell are
-  verified by reading and by use.
+  `apps/client` at all, so the panel and the socket plumbing are verified by
+  reading and by use. The dwell rules are the exception: `test:contextual-dwell`.
 - No multi-branch account has been exercised end to end; every per-branch table
   has only ever rendered one row. `pnpm seed:demo` builds a network but refuses
   non-local databases.
