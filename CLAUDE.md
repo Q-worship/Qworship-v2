@@ -436,6 +436,12 @@ real sermon. Groq's free tier carries one church at a time.
 
 ### Two hazards found while testing this, neither about this engine
 
+(A third, a slow Deepgram connection crashing the whole server, was fixed on
+2026-12-30. Two rules came out of it, covered by `pnpm test:deepgram`: only
+`retryOrGiveUp` reconnects a lost connection, never arriving audio; and the
+service emits `error` only when it has given up, because the client answers one
+by stopping the microphone.)
+
 - **`speech_final` is an unguarded single point of failure.** `emit("final")`
   in `deepgram.service.ts` fires only on Deepgram's `speech_final`, and
   `utterance_end_ms` is NOT accepted on this account tier, so the `UtteranceEnd`
