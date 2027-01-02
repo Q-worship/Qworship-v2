@@ -156,5 +156,44 @@ console.log('\nJudging early');
   check('an unsure answer shows nothing', unsure.length === 0);
 }
 
+console.log('\nWhen the AI stops answering');
+{
+  // Judged verses on one subject, then the AI goes quiet and the subject moves.
+  const other = [verse('Psalms', 55, 4, 'my heart is sore pained', 0.5), verse('Psalms', 55, 5, 'fearfulness and trembling came', 0.5), verse('Psalms', 55, 22, 'cast thy burden upon him', 0.5)];
+  let found = list, answering = true;
+  const engine = new ThematicEngine({
+    judge: async (_s, pool) => (answering ? { theme: 'T', verses: [{ candidate: pool[0], confidence: 90 }] } : null),
+    search: async () => found,
+    earlyConfidence: 85,
+  });
+  const next = () => engine.observeUtterance(speech(THEMATIC_STRIDE_WORDS), 8000);
+  await engine.observeUtterance(speech(24), 0);
+  answering = false;
+  found = other;
+  check('one missed answer keeps the judged verses', refs(await next()) === 'Matthew 6:14');
+  const fallback = await next();
+  check('a second shows the engine\'s own for the new subject', fallback.length === 3 && fallback.every((s) => s.book === 'Psalms'), refs(fallback));
+  check('unscored and unnamed', fallback.every((s) => s.confidence === null) && engine.theme === '');
+  answering = true;
+  const back = await next();
+  check('and the AI takes over again when it returns', back.length === 1 && back[0].confidence === 90 && engine.theme === 'T', refs(back));
+}
+{
+  // The same, but the new speech gives the tracker nothing to fall back on.
+  let answering = true;
+  const engine = new ThematicEngine({
+    judge: async (_s, pool) => (answering ? { theme: 'T', verses: [{ candidate: pool[0], confidence: 90 }] } : null),
+    search: async () => [list[5]],
+    earlyConfidence: 85,
+    minWindowsHeld: 99,
+  });
+  const next = () => engine.observeUtterance(speech(THEMATIC_STRIDE_WORDS), 8000);
+  await engine.observeUtterance(speech(16), 0);
+  answering = false;
+  let out = await next();
+  for (let i = 0; i < 3; i++) out = await next();
+  check('with nothing to fall back on, old verses are let go', out.length === 0 && engine.theme === '', refs(out));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

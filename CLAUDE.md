@@ -445,13 +445,12 @@ refuses some of them.
 service emits `error` only when it has given up, because the client answers one
 by stopping the microphone.)
 
-- **`speech_final` is an unguarded single point of failure.** `emit("final")`
-  in `deepgram.service.ts` fires only on Deepgram's `speech_final`, and
-  `utterance_end_ms` is NOT accepted on this account tier, so the `UtteranceEnd`
-  safety net can never fire. When `speech_final` stops arriving, transcript
-  committing, quote mode's final pass and sermon capture all stop silently,
-  with no error anywhere. Watched happening. A timer promoting accumulated
-  `is_final` segments after ~800ms of quiet would close it.
+- **`speech_final` may never arrive** (no pause, music, or load), and
+  `utterance_end_ms` is NOT accepted on this account tier. Since 2027-01-02 a
+  live line ends without it, after about 30 settled words, or 45 while a
+  reference is half spoken, so transcript lines and quote mode's final pass no
+  longer depend on it. Covered by `pnpm test:deepgram`. **Sermon capture still
+  does**: its words wait in memory until a pause or the stream stops.
 - **`[BibleService] Authoritative memory overlay ready in 376342.26ms.`** Six
   minutes of applying 197,785 translation texts, during which audio forwarding
   backed up from 648 to 79,056 buffered bytes and Deepgram stopped endpointing.

@@ -774,8 +774,7 @@ export function setupAudioSocket(server: Server) {
     // and a missed `speech_final` silenced the engine altogether. The words are
     // the same, in the same order, and the engine counts words, not calls.
     //
-    // NOT the "final" event: that carries only the last 24 words of an
-    // utterance, windowed for command parsing, and drops the opening.
+    // NOT the "final" event: that waits for the end of a line, which is later.
     transcriptionService.on("segment_final", (text: string) => runContextual(text));
     transcriptionService.on("speech_started", () => {
       // A new VAD turn gets a fresh occurrence namespace. Final/EOT callbacks

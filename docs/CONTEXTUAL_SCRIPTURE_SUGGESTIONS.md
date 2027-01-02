@@ -752,7 +752,8 @@ Neither was in the engine.
   `utterance_end_ms` is not accepted on this account tier. So one missing
   signal silently kills transcript committing, quote mode's final pass and
   sermon capture together — the whole hands-free final path, not just this
-  engine. STILL OPEN; a timer promoting accumulated `is_final` segments after
+  engine. Closed on 2027-01-02 for everything but sermon capture, by ending a
+  line after about 30 settled words; the idea at the time was that a timer promoting accumulated `is_final` segments after
   ~800ms of quiet would close it.
   - What suppressed it that time was load: `[BibleService] Authoritative memory
     overlay ready in 376342.26ms` ran for the whole session and
@@ -1290,6 +1291,12 @@ the same scripts, so read it as encouraging rather than proven.
 - ~2,000 tokens a call and about three calls a minute, so Groq's free tier
   (8,000 tokens a minute) carries ONE church at a time. Past that, verses show
   unscored.
+
+**When the AI stops answering (2027-01-02).** One missed answer keeps the judged
+verses. Two in a row (`AI_SILENT_AFTER`) and the engine shows its own verses,
+unscored, or clears if it has none, until the AI answers again. Before this the
+old verses stayed up however far the sermon moved. The key tested allowed 100
+requests a day, which a simulated sermon spent in about 25 minutes.
 
 It cannot fix silence: the tracker says nothing on the oblique anxiety script,
 so the judge is never asked. Letting it speak there means changing the gate.

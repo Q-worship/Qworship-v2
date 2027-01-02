@@ -139,5 +139,59 @@ console.info('\nA connection lost mid-service');
   end();
 }
 
+console.info('\nEnding the live line');
+{
+  const { service, state, end } = await scenario(({ accept }) => accept());
+  const lines: string[] = [], utterances: string[] = [];
+  let live = '', said = 0;
+  service.on('final', (text: string) => { lines.push(text); live = ''; });
+  service.on('partial_raw', (_r: string, _c: number, text: string) => { live = text; });
+  service.on('utterance_final', (text: string) => utterances.push(text));
+  service.connect();
+  await until(() => state.open.length === 1);
+  // The fake accepts before the service has heard it; wait for both.
+  await until(() => state.received > 0);
+
+  const hear = async (transcript: string, { settled = true, pause = false } = {}) => {
+    state.open[0].send(JSON.stringify({ type: 'Results', is_final: settled, speech_final: pause, channel: { alternatives: [{ transcript, confidence: 0.9 }] } }));
+    await wait(15);
+  };
+  const words = (n: number) => Array.from({ length: n }, () => `w${++said}x`).join(' ');
+  const fresh = () => { service.resetTranscriptContext(); lines.length = 0; utterances.length = 0; live = ''; said = 0; };
+
+  await hear(words(12), { pause: true });
+  check('a pause ends it', lines.length === 1 && utterances.length === 1, lines);
+
+  fresh();
+  await hear(words(12));
+  await hear('', { pause: true });
+  check('so does a pause reported without words', lines.length === 1 && lines[0].split(' ').length === 12 && utterances.length === 1, lines);
+  await hear('', { pause: true });
+  check('and a second report adds nothing', lines.length === 1, lines);
+  await hear('next words', { settled: false });
+  check('the next line starts clean', live === 'next words', live);
+
+  fresh();
+  for (let i = 0; i < 20; i++) await hear(words(12));
+  check('240 words without a pause become lines of about 30', lines.length === 6 && lines.every((l) => l.split(' ').length === 36), lines.map((l) => l.split(' ').length));
+  check('with every word once, in order', [...lines, live].join(' ') === Array.from({ length: 240 }, (_, i) => `w${i + 1}x`).join(' '));
+  check('and sermon capture still waits for the pause', utterances.length === 0, utterances);
+  await hear('', { pause: true });
+  check('then gets it whole', utterances.length === 1 && utterances[0].split(' ').length === 240, utterances.length);
+
+  fresh();
+  await hear(words(28));
+  await hear('turn to John chapter 3');
+  check('a half-spoken reference holds the line', lines.length === 0, lines);
+  await hear('verse 16');
+  await hear(words(9));
+  check('so both halves are on one line', lines.length === 1 && lines[0].includes('John chapter 3 verse 16'), lines);
+
+  fresh();
+  for (let i = 0; i < 6; i++) await hear('and turn to John chapter 3 verse 16 again');
+  check('but not for ever', lines.length === 1, lines.length);
+  end();
+}
+
 console.info(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

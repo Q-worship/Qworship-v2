@@ -149,6 +149,14 @@ const JUDGE_SPEECH_WORDS = 150;
 export const THEMATIC_EARLY_CONFIDENCE = 85;
 /** While verses are showing, ask early only every other window: they stay up 15s anyway. */
 const EARLY_WINDOWS_APART = 2;
+/**
+ * Unanswered questions in a row before the engine carries on without the AI.
+ *
+ * One is a blip, and no reason to swap judged verses for unjudged ones. A run
+ * of them is an outage or a spent quota, and keeping the old verses through
+ * that froze the panel on a subject the preacher had left.
+ */
+const AI_SILENT_AFTER = 2;
 
 /** A suggestion as the panel shows it. */
 export interface JudgedSuggestion extends ThematicSuggestion {
@@ -214,6 +222,8 @@ export class ThematicEngine {
   /** The tracker's set the judge last answered for, so it is asked once per change. */
   private judgedKey = "";
   private judgementCount = 0;
+  /** Questions in a row the judge has not answered. Any answer clears it. */
+  private unanswered = 0;
   private evaluationCount = 0;
   /** Numbers each window. Never reset, so an answer from before a reset is recognisable. */
   private lastWindow = 0;
@@ -244,6 +254,7 @@ export class ThematicEngine {
     this.currentTheme = "";
     this.judgedKey = "";
     this.judgementCount = 0;
+    this.unanswered = 0;
     this.evaluationCount = 0;
     this.settledWindow = this.lastWindow + 1;
     this.skippedCount = 0;
@@ -334,15 +345,21 @@ export class ThematicEngine {
     const pool = [...ranked, ...gated.filter((s) => !inRanked.has(refOf(s)))];
     this.judgementCount += 1;
     const verdict = await this.judge(this.speech.join(" "), pool);
+    this.unanswered = verdict ? 0 : this.unanswered + 1;
     // Too late only if a newer window has ANSWERED. One that was merely scored
     // may turn out to be prayer and answer nothing, and dropping this for it
     // would lose a good suggestion with nothing in its place.
     if (window < this.settledWindow) return this.current;
     this.settledWindow = window;
 
-    // With early judging the AI is asked often enough to be rate limited, and a
-    // refusal is no reason to swap judged verses for unjudged ones.
-    if (!verdict && this.earlyConfidence !== undefined && this.current.length > 0) {
+    // With early judging the AI is asked often enough to be rate limited, so a
+    // single refusal keeps the judged verses. See AI_SILENT_AFTER.
+    if (
+      !verdict &&
+      this.earlyConfidence !== undefined &&
+      this.current.length > 0 &&
+      this.unanswered < AI_SILENT_AFTER
+    ) {
       return this.current;
     }
     if (!verdict) {
@@ -380,10 +397,18 @@ export class ThematicEngine {
     this.earlyWindow = window;
     this.judgementCount += 1;
     const verdict = await judge(this.speech.join(" "), ranked);
-    // No answer says nothing about the verses already on screen, so they stay.
-    if (!verdict || window < this.settledWindow) return this.current;
+    this.unanswered = verdict ? 0 : this.unanswered + 1;
+    if (window < this.settledWindow) return this.current;
+    // One missed answer says nothing about the verses on screen, so they stay.
+    if (!verdict && this.unanswered < AI_SILENT_AFTER) return this.current;
     this.settledWindow = window;
     this.judgedKey = "";
+    if (!verdict) {
+      // Nobody is left to vouch for them, and the tracker has nothing either.
+      this.currentTheme = "";
+      this.current = [];
+      return this.current;
+    }
     this.currentTheme = verdict.theme;
     this.current = verdict.verses
       .filter((v) => v.confidence >= atLeast)

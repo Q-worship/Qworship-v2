@@ -5,6 +5,7 @@ import {
   type VendorFailureReason,
 } from "../notifications/vendor-alert.service.js";
 import WebSocket from "ws";
+import { FastBibleParser } from "./fast-bible-parser.js";
 
 /**
  * DeepgramTranscriptionService — QC56 Stage 3
@@ -51,7 +52,30 @@ export interface DeepgramServiceOptions {
   reportFailure?: typeof reportVendorFailure;
 }
 const RECOGNITION_WINDOW_WORDS = 24;
-const TRANSCRIPT_WINDOW_WORDS = 40;
+/** More than an unfinished line can normally hold, so its opening stays readable. */
+const TRANSCRIPT_WINDOW_WORDS = 60;
+/**
+ * Settled words after which a line ends without a pause.
+ *
+ * Deepgram's pause signal never comes for a preacher who does not pause, or
+ * over music, and the live line then ran on for ever while its opening words
+ * scrolled away unrecorded.
+ */
+const LINE_WORDS = 30;
+/** The same, while a reference or command is half spoken: the two halves must share a line. */
+const LINE_WORDS_MID_COMMAND = 45;
+
+const countWords = (text: string) => text.split(/\s+/).filter(Boolean).length;
+
+/** Could the next words complete something the last few began? "John chapter 3", "next". */
+function endsMidCommand(text: string): boolean {
+  const tail = takeLastWords(text, 6);
+  return (
+    /\b(?:chapters?|verses?)\b/i.test(tail) ||
+    /\b(?:next|previous|last|first|second|third|to|from|\d+)[.,]?$/i.test(tail) ||
+    FastBibleParser.parseStage(tail) !== null
+  );
+}
 
 function takeLastWords(text: string, limit: number): string {
   const words = text.trim().split(/\s+/).filter(Boolean);
@@ -83,7 +107,9 @@ export class DeepgramTranscriptionService extends EventEmitter {
   /** Retrying has ended, so audio must not start it again. connect() and stop() clear it. */
   private gaveUp = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Settled segments of the line being spoken; endLine() empties it. */
   private finalizedTranscriptParts: string[] = [];
+  private lineConfidence = 0;
   private utteranceParts: string[] = [];
   private sentAudioChunks = 0;
   private sentAudioBytes = 0;
@@ -317,9 +343,10 @@ export class DeepgramTranscriptionService extends EventEmitter {
             this.reconnectAttempts = 0;
             const transcript = response.channel?.alternatives?.[0]?.transcript;
             const confidence = response.channel?.alternatives?.[0]?.confidence;
-            const isFinal: boolean = response.is_final === true;
             // Fix 1: Read speech_final — Deepgram's fast VAD signal (~150ms after silence)
             const speechFinal: boolean = response.speech_final === true;
+            // The end of speech settles its words, whatever is_final says.
+            const isFinal: boolean = response.is_final === true || speechFinal;
 
             if (transcript && transcript.trim()) {
               // is_final finalizes only the current audio segment; it does not
@@ -328,6 +355,7 @@ export class DeepgramTranscriptionService extends EventEmitter {
               // utterance, otherwise references split across segments lose words.
               if (isFinal) {
                 this.finalizedTranscriptParts.push(transcript.trim());
+                this.lineConfidence = confidence;
                 // Settled words, without waiting for the speaker to pause.
                 this.emit("segment_final", transcript.trim());
                 // Only track full utterances when sermon capture is listening.
@@ -354,8 +382,7 @@ export class DeepgramTranscriptionService extends EventEmitter {
                 console.log(
                   `[Deepgram] Final (speech_final=${speechFinal}, is_final=${isFinal}): "${transcript.slice(0, 80)}"`
                 );
-                this.emit("final", displayText, confidence, recognitionText);
-                this.finalizedTranscriptParts = [];
+                this.endLine();
               } else {
                 this.emit(
                   "partial_raw",
@@ -363,24 +390,21 @@ export class DeepgramTranscriptionService extends EventEmitter {
                   confidence,
                   displayText,
                 );
-                // Deepgram can finalize several internal segments before VAD
-                // closes an utterance. Compact those segments so this buffer
-                // cannot grow for the duration of a long sermon sentence.
                 if (isFinal) {
-                  this.finalizedTranscriptParts = [
-                    takeLastWords(
-                      this.finalizedTranscriptParts.join(" "),
-                      TRANSCRIPT_WINDOW_WORDS,
-                    ),
-                  ];
+                  const words = countWords(accumulated);
+                  if (words >= (endsMidCommand(accumulated) ? LINE_WORDS_MID_COMMAND : LINE_WORDS)) {
+                    this.endLine();
+                  }
                 }
               }
             }
           }
 
           // speech_final can arrive on an empty result after the words were
-          // already finalized, so close the utterance whatever the transcript.
+          // already finalized, so close the line and the utterance whatever
+          // the transcript.
           if (response.type === "Results" && response.speech_final === true) {
+            this.endLine();
             this.flushUtterance();
           }
 
@@ -553,10 +577,22 @@ export class DeepgramTranscriptionService extends EventEmitter {
   }
 
   /**
-   * Emits the complete utterance for sermon capture: the same unit the live
-   * console shows as one line, but untruncated ("final" carries only the last
-   * TRANSCRIPT_WINDOW_WORDS for display) and never dropped when speech_final
-   * comes on an empty result or the stream stops mid-utterance.
+   * Ends the live line: everything settled since the last one, in full.
+   *
+   * Does nothing when nothing has settled, so a pause may be reported twice.
+   * Sermon capture is separate and still waits for the real pause.
+   */
+  private endLine() {
+    if (this.finalizedTranscriptParts.length === 0) return;
+    const text = this.finalizedTranscriptParts.join(" ");
+    this.finalizedTranscriptParts = [];
+    this.emit("final", text, this.lineConfidence, takeLastWords(text, RECOGNITION_WINDOW_WORDS));
+  }
+
+  /**
+   * Emits the complete utterance for sermon capture. It ends only at a real
+   * pause, where a live line may end sooner, and is not lost when the stream
+   * stops mid-utterance.
    */
   private flushUtterance() {
     if (this.utteranceParts.length === 0) return;
